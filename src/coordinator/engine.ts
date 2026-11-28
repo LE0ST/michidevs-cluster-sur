@@ -141,7 +141,8 @@ export class SeismicCoordinator {
     const runId = options.runId ?? globalThis.crypto.randomUUID();
     if (!runId) throw new TypeError("runId vacío");
     this.generation++;
-    this.slot = { runId, generation: this.generation, status: "running" };
+    const run: RunSlot = { runId, generation: this.generation, status: "running" };
+    this.slot = run;
     this.expectedReference = expectedReference;
     this.options = options;
     this.totalEvents = events.length;
@@ -179,8 +180,10 @@ export class SeismicCoordinator {
       }
     }
 
-    this.emit();
-    this.dispatchAvailable();
+    if (this.slot === run && run.status === "running") {
+      this.emit();
+      if (this.slot === run) this.dispatchAvailable();
+    }
     return runId;
   }
 
@@ -264,17 +267,18 @@ export class SeismicCoordinator {
       const channel = this.channels.get(workerId);
       if (channel) channel.terminate();
       else this.failRun("No se pudo reanudar: " + String(error));
+      return;
     }
     this.emit();
   }
 
   dispose(): void {
+    const run = this.slot;
+    if (!run || (run.status !== "running" && run.status !== "verifying")) return;
+    run.status = "failed";
+    run.failure = "Corrida detenida por el usuario";
     this.closeWorkers();
-    if (this.slot?.status === "running" || this.slot?.status === "verifying") {
-      this.slot.status = "failed";
-      this.slot.failure = "Corrida detenida por el usuario";
-      this.record("run_disposed", { detail: this.slot.failure });
-    }
+    this.record("run_disposed", { detail: run.failure });
     this.emit();
   }
 
@@ -301,7 +305,6 @@ export class SeismicCoordinator {
     } else {
       this.dispatchAvailable();
     }
-    this.emit();
   }
 
   private handleMessage(channelWorkerId: WorkerId, data: unknown): void {
@@ -358,10 +361,11 @@ export class SeismicCoordinator {
           workerId: channelWorkerId, chunkId: assignment.chunkId,
           attemptToken: assignment.attemptToken, detail: "1 registro procesado",
         });
-        this.emit();
       } catch (error) {
         this.failRun(String(error));
+        return;
       }
+      this.emit();
       return;
     }
 
@@ -415,14 +419,14 @@ export class SeismicCoordinator {
         attemptToken: assignment.attemptToken,
         detail: records.length + " registros confirmados",
       });
-      if ([...this.ledger.chunks.values()].every(state => state.status === "committed")) {
-        this.verifyComplete();
-      } else {
-        this.dispatchAvailable();
-      }
-      this.emit();
     } catch (error) {
       this.failRun("Integridad o protocolo: " + String(error));
+      return;
+    }
+    if ([...this.ledger.chunks.values()].every(state => state.status === "committed")) {
+      this.verifyComplete();
+    } else {
+      this.dispatchAvailable();
     }
   }
 
@@ -483,6 +487,7 @@ export class SeismicCoordinator {
 
     if ([...this.ledger.chunks.values()].every(state => state.status === "committed")) {
       this.verifyComplete();
+      return;
     }
     this.emit();
   }
@@ -492,8 +497,6 @@ export class SeismicCoordinator {
     if (![...this.ledger.chunks.values()].every(state => state.status === "committed")) return;
     const ledger = this.ledger;
     const expected = this.expectedReference;
-    const runId = this.slot.runId;
-    const generation = this.slot.generation;
     if (!expected) {
       this.failRun("No se cargó la referencia científica");
       return;
@@ -501,7 +504,7 @@ export class SeismicCoordinator {
 
     this.record("verification_started", { detail: "Cobertura, agregados, estadísticas y hashes" });
     void verifyCommittedRun(
-      () => this.slot as RunSlot,
+      () => this.slot,
       () => this.closeWorkers(),
       async () => {
         const committed = [...ledger.chunks.entries()]
@@ -531,20 +534,21 @@ export class SeismicCoordinator {
         if (!sameJson(independent, verification.actual)) {
           throw new Error("Las dos rutas de referencia no coinciden");
         }
-        const currentSlot = this.slot;
-        if (!currentSlot || currentSlot.runId !== runId || currentSlot.generation !== generation) return;
-        this.finalResult = verification.actual;
+        return verification.actual;
       },
-    ).then(() => {
-      const currentSlot = this.slot;
-      if (!currentSlot || currentSlot.runId !== runId || currentSlot.generation !== generation) return;
-      if (currentSlot.status === "verified") {
-        this.record("run_verified", { detail: "La salida coincide con la referencia Python" });
-      } else {
-        this.record("run_failed", { detail: currentSlot.failure ?? "Verificación fallida" });
-      }
-      this.emit();
-    });
+      (run, outcome) => {
+        run.status = outcome.status;
+        if (outcome.status === "verified") {
+          this.finalResult = outcome.result;
+          this.record("run_verified", { detail: "La salida coincide con la referencia Python" });
+        } else {
+          run.failure = outcome.failure;
+          this.record("run_failed", { detail: outcome.failure });
+        }
+        this.emit();
+      },
+    );
+    this.emit();
   }
 
   private failRun(reason: string): void {
@@ -581,6 +585,17 @@ export class SeismicCoordinator {
 
   private emit(): void {
     const snapshot = this.getSnapshot();
-    if (snapshot) this.onUpdate(snapshot);
+    if (!snapshot) return;
+    const report = (error: unknown) => {
+      console.error("Error en onUpdate del coordinador", {
+        runId: snapshot.runId, status: snapshot.status, error,
+      });
+    };
+    try {
+      // Invocar de forma síncrona y observar también los rechazos de consumidores asíncronos.
+      void Promise.resolve(this.onUpdate(snapshot)).catch(report);
+    } catch (error) {
+      report(error);
+    }
   }
 }

@@ -1,8 +1,11 @@
-import { expect, test, vi } from "vitest";
-import type { SeismicEvent } from "../../src/domain/catalog";
+import { createHash } from "node:crypto";
+import { setImmediate } from "node:timers/promises";
+import { afterEach, expect, test, vi } from "vitest";
+import type { ReferenceV1, SeismicEvent } from "../../src/domain/catalog";
 import type { CoordinatorToWorker, WorkerId } from "../../src/workers/protocol";
 import { aggregateEvents, buildReference } from "../../src/domain/scientific-engine";
 import { SeismicCoordinator } from "../../src/coordinator/engine";
+import type { CoordinatorSnapshot } from "../../src/coordinator/engine";
 import fixture from "../parity_fixture.json";
 
 class FakeWorker extends EventTarget {
@@ -32,7 +35,11 @@ function assigned(worker: FakeWorker): Extract<CoordinatorToWorker, { type: "ASS
   return message;
 }
 
-function emitResult(worker: FakeWorker, command: Extract<CoordinatorToWorker, { type: "ASSIGN" }>): void {
+function emitResult(
+  worker: FakeWorker,
+  command: Extract<CoordinatorToWorker, { type: "ASSIGN" }>,
+  records = command.events,
+): void {
   worker.send({
     runId: command.runId,
     workerId: command.workerId,
@@ -40,13 +47,15 @@ function emitResult(worker: FakeWorker, command: Extract<CoordinatorToWorker, { 
     attemptToken: command.attemptToken,
     type: "RESULT",
     result: {
-      records: command.events,
-      aggregates: aggregateEvents(command.events),
+      records,
+      aggregates: aggregateEvents(records),
     },
   });
 }
 
 const events = fixture.events as unknown as readonly SeismicEvent[];
+
+afterEach(() => vi.restoreAllMocks());
 
 test("recupera un lote tras terminar físicamente A y verifica la referencia completa", async () => {
   const workers = new Map<WorkerId, FakeWorker>();
@@ -196,4 +205,363 @@ test("rechaza resultados con registros o agregados alterados antes del commit", 
   });
   expect(coordinator.getSnapshot()?.status).toBe("failed");
   expect(coordinator.getSnapshot()?.committedEvents).toBe(0);
+});
+
+function terminalEvents(snapshot: CoordinatorSnapshot) {
+  return snapshot.history.filter(event =>
+    ["run_disposed", "run_failed", "run_verified"].includes(event.type),
+  ).map(event => event.type);
+}
+
+function verificationHarness(onUpdate?: (snapshot: CoordinatorSnapshot) => void) {
+  const workers = new Map<WorkerId, FakeWorker>();
+  const updates: CoordinatorSnapshot[] = [];
+  const coordinator = new SeismicCoordinator(id => {
+    const worker = new FakeWorker();
+    workers.set(id, worker);
+    return worker as unknown as Worker;
+  }, snapshot => {
+    updates.push(snapshot);
+    return onUpdate?.(snapshot);
+  });
+  const expected = fixture.expected as ReferenceV1;
+
+  const sha256 = (source: BufferSource): ArrayBuffer => {
+    const bytes = ArrayBuffer.isView(source)
+      ? new Uint8Array(source.buffer, source.byteOffset, source.byteLength)
+      : new Uint8Array(source);
+    return new Uint8Array(createHash("sha256").update(bytes).digest()).buffer;
+  };
+  const digest = vi.spyOn(crypto.subtle, "digest").mockImplementation(
+    async (_algorithm, source) => sha256(source),
+  );
+
+  function holdNextDigest() {
+    let bytes: ArrayBuffer | undefined;
+    const deferred = Promise.withResolvers<ArrayBuffer>();
+    const started = Promise.withResolvers<void>();
+    digest.mockImplementationOnce((_algorithm, source) => {
+      bytes = sha256(source);
+      started.resolve();
+      return deferred.promise;
+    });
+    return {
+      started: started.promise,
+      async settle(action: "resolve" | "reject" = "resolve") {
+        if (!bytes) throw new Error("La verificación todavía no llamó a digest");
+        if (action === "reject") deferred.reject(new Error("digest interrumpido"));
+        else deferred.resolve(bytes);
+        // Drenar las continuaciones. Los demás digests del doble se resuelven sin I/O.
+        await setImmediate();
+      },
+    };
+  }
+
+  return {
+    coordinator, digest, expected, holdNextDigest, updates,
+    start(runId = "original") {
+      coordinator.start(events, expected, { chunkSize: events.length, runId });
+    },
+    commit(records?: readonly SeismicEvent[]) {
+      const worker = workers.get("A");
+      if (!worker) throw new Error("No existe el Worker A");
+      emitResult(worker, assigned(worker), records);
+    },
+    snapshot() {
+      const snapshot = coordinator.getSnapshot();
+      if (!snapshot) throw new Error("No existe la corrida");
+      return snapshot;
+    },
+  };
+}
+
+test.each(["resolve", "reject"] as const)(
+  "T1/T2: cancelar durante verifying descarta el digest (%s)",
+  async action => {
+    const run = verificationHarness();
+    const pending = run.holdNextDigest();
+    run.start();
+    run.commit();
+    expect(run.snapshot().status).toBe("verifying");
+    run.coordinator.dispose();
+    const cancelled = run.snapshot();
+    const emissions = run.updates.length;
+    expect(cancelled.status).toBe("failed");
+    expect(cancelled.result).toBeUndefined();
+    expect(terminalEvents(cancelled)).toEqual(["run_disposed"]);
+
+    await pending.settle(action);
+    expect(run.snapshot()).toEqual(cancelled);
+    expect(run.updates).toHaveLength(emissions);
+  },
+);
+
+test.each(["nueva", "original"])("T3: el digest anterior no publica en la corrida %s", async runId => {
+  const run = verificationHarness();
+  const previous = run.holdNextDigest();
+  run.start();
+  run.commit();
+  expect(run.snapshot().status).toBe("verifying");
+
+  const current = run.holdNextDigest();
+  run.start(runId);
+  run.commit();
+  const verifying = run.snapshot();
+  const emissions = run.updates.length;
+  expect(verifying).toMatchObject({ runId, status: "verifying" });
+  expect(verifying.result).toBeUndefined();
+
+  await previous.settle();
+  expect(run.snapshot()).toEqual(verifying);
+  expect(run.updates).toHaveLength(emissions);
+  await current.settle();
+  expect(run.snapshot()).toMatchObject({ runId, status: "verified", result: run.expected });
+  expect(terminalEvents(run.snapshot())).toEqual(["run_verified"]);
+});
+
+test.each([
+  { runId: "nueva", status: "running" },
+  { runId: "nueva", status: "verifying" },
+  { runId: "original", status: "running" },
+  { runId: "original", status: "verifying" },
+])("T3: rechazo obsoleto con $runId en $status", async ({ runId, status }) => {
+  const run = verificationHarness();
+  const previous = run.holdNextDigest();
+  run.start();
+  run.commit();
+
+  run.start(runId);
+  const current = run.holdNextDigest();
+  if (status === "verifying") run.commit();
+  const snapshot = run.snapshot();
+  const emissions = run.updates.length;
+  expect(snapshot).toMatchObject({ runId, status, result: undefined, failure: undefined });
+
+  await previous.settle("reject");
+  expect(run.snapshot()).toEqual(snapshot);
+  expect(run.updates).toHaveLength(emissions);
+
+  if (status === "running") run.commit();
+  await current.settle();
+  expect(run.snapshot()).toMatchObject({ runId, status: "verified", result: run.expected });
+  expect(terminalEvents(run.snapshot())).toEqual(["run_verified"]);
+});
+
+test.each(["running", "verifying"] as const)("T4: dispose es idempotente desde %s", async state => {
+  const run = verificationHarness();
+  const pending = state === "verifying" ? run.holdNextDigest() : undefined;
+  run.start();
+  if (pending) run.commit();
+  expect(run.snapshot().status).toBe(state);
+
+  const emissions = run.updates.length;
+  run.coordinator.dispose();
+  const cancelled = run.snapshot();
+  run.coordinator.dispose();
+  run.coordinator.dispose();
+  await pending?.settle();
+  expect(cancelled.status).toBe("failed");
+  expect(run.snapshot()).toEqual(cancelled);
+  expect(terminalEvents(cancelled)).toEqual(["run_disposed"]);
+  expect(run.updates).toHaveLength(emissions + 1);
+});
+
+test.each(["verified", "digest", "integridad"] as const)(
+  "T4: dispose conserva el estado terminal (%s)",
+  async cause => {
+    const run = verificationHarness();
+    run.start();
+    if (cause === "integridad") {
+      run.commit(events.map((event, i) => i === 0 ? { ...event, place: "alterado" } : event));
+      expect(run.snapshot().failure).toContain("Registro alterado");
+    } else {
+      const pending = run.holdNextDigest();
+      run.commit();
+      await pending.settle(cause === "digest" ? "reject" : "resolve");
+    }
+
+    const before = run.snapshot();
+    const emissions = run.updates.length;
+    expect(before.status).toBe(cause === "verified" ? "verified" : "failed");
+    expect(terminalEvents(before)).toEqual([cause === "verified" ? "run_verified" : "run_failed"]);
+    run.coordinator.dispose();
+    run.coordinator.dispose();
+    expect(run.snapshot()).toEqual(before);
+    expect(run.updates).toHaveLength(emissions);
+  },
+);
+
+test("T5: las llamadas duplicadas publican una sola verificación", async () => {
+  const run = verificationHarness();
+  const pending = run.holdNextDigest();
+  run.start();
+  run.commit();
+  run.coordinator["verifyComplete"]();
+  run.coordinator["verifyComplete"]();
+  expect(run.digest).toHaveBeenCalledTimes(1);
+
+  await pending.settle();
+  const snapshot = run.snapshot();
+  expect(snapshot).toMatchObject({ status: "verified", result: run.expected });
+  expect(snapshot.history.filter(event => event.type === "verification_started")).toHaveLength(1);
+  expect(terminalEvents(snapshot)).toEqual(["run_verified"]);
+  expect(run.updates.filter(update => update.status === "verified")).toEqual([snapshot]);
+  run.coordinator["verifyComplete"]();
+  expect(run.snapshot()).toEqual(snapshot);
+});
+
+test.each(["dispose", "nueva", "original"] as const)("T6: onUpdate reentra durante verifying (%s)", async action => {
+  let reenteredOnce = false;
+  const run = verificationHarness(snapshot => {
+    if (snapshot.status !== "verifying" || reenteredOnce) return;
+    reenteredOnce = true;
+    if (action === "dispose") run.coordinator.dispose();
+    else run.start(action);
+  });
+  const pending = run.holdNextDigest();
+  run.start();
+  run.commit();
+  const reentered = run.snapshot();
+  const emissions = run.updates.length;
+  if (action === "dispose") {
+    expect(reentered.status).toBe("failed");
+    expect(terminalEvents(reentered)).toEqual(["run_disposed"]);
+  } else {
+    expect(reentered).toMatchObject({ runId: action, status: "running", committedEvents: 0 });
+    expect(terminalEvents(reentered)).toEqual([]);
+  }
+  expect(reentered.result).toBeUndefined();
+  await pending.settle();
+  expect(run.snapshot()).toEqual(reentered);
+  expect(run.updates).toHaveLength(emissions);
+  run.coordinator.dispose();
+});
+
+test("T6: dispose reentrante durante start cancela antes del despacho", () => {
+  const run = verificationHarness(snapshot => {
+    if (snapshot.status === "running") run.coordinator.dispose();
+  });
+  run.start();
+  expect(run.snapshot().workers).toEqual({ A: "terminated", B: "terminated" });
+  expect(run.snapshot().history.some(event => event.type === "chunk_assigned")).toBe(false);
+  expect(terminalEvents(run.snapshot())).toEqual(["run_disposed"]);
+  expect(run.updates.map(snapshot => snapshot.status)).toEqual(["running", "failed"]);
+});
+
+test("T6: un start reentrante recibe solo sus propias notificaciones y asignaciones", () => {
+  const run = verificationHarness(snapshot => {
+    if (snapshot.runId === "original") run.start("nueva");
+  });
+  run.start();
+  const currentUpdates = run.updates.filter(update => update.runId === "nueva");
+  expect(currentUpdates).toHaveLength(2);
+  expect(run.snapshot().history.filter(event => event.type === "chunk_assigned")).toHaveLength(1);
+  run.coordinator.dispose();
+});
+
+test.each(["verified", "failed"] as const)("T6: onUpdate sustituye la corrida desde %s", async status => {
+  const run = verificationHarness(snapshot => {
+    if (snapshot.runId === "original" && snapshot.status === status) run.start("nueva");
+  });
+  const pending = run.holdNextDigest();
+  run.start();
+  run.commit();
+  await pending.settle(status === "failed" ? "reject" : "resolve");
+
+  const previous = run.updates.filter(update => update.runId === "original" && update.status === status);
+  expect(previous).toHaveLength(1);
+  expect(terminalEvents(previous[0])).toEqual([status === "verified" ? "run_verified" : "run_failed"]);
+  expect(run.updates.filter(update => update.runId === "nueva")).toHaveLength(2);
+  expect(run.snapshot()).toMatchObject({ runId: "nueva", status: "running", result: undefined, failure: undefined });
+  expect(terminalEvents(run.snapshot())).toEqual([]);
+  run.coordinator.dispose();
+});
+
+test.each([
+  { status: "verified", mode: "throw" },
+  { status: "verified", mode: "reject" },
+  { status: "failed", mode: "throw" },
+  { status: "failed", mode: "reject" },
+])("R-02: excepción de onUpdate en $status ($mode)", async ({ status, mode }) => {
+  const error = new Error("interfaz desconectada");
+  const report = vi.spyOn(console, "error").mockImplementation(() => {});
+  const run = verificationHarness(snapshot => {
+    if (snapshot.status !== status) return;
+    if (mode === "throw") throw error;
+    return Promise.reject(error);
+  });
+  const pending = run.holdNextDigest();
+  run.start();
+  run.commit();
+  await pending.settle(status === "failed" ? "reject" : "resolve");
+
+  const snapshot = run.snapshot();
+  expect(snapshot).toMatchObject(status === "verified"
+    ? { status, result: run.expected, failure: undefined }
+    : { status, result: undefined, failure: "Error: digest interrumpido" });
+  expect(run.updates.filter(update => update.status === status)).toEqual([snapshot]);
+  expect(terminalEvents(snapshot)).toEqual([status === "verified" ? "run_verified" : "run_failed"]);
+  expect(report).toHaveBeenCalledExactlyOnceWith("Error en onUpdate del coordinador", {
+    runId: "original", status, error,
+  });
+});
+
+test("R-02: un error del observador en el checkpoint permite reanudar y verificar", async () => {
+  const error = new Error("interfaz desconectada durante el checkpoint");
+  const report = vi.spyOn(console, "error").mockImplementation(() => {});
+  const workers = new Map<WorkerId, FakeWorker>();
+  const coordinator = new SeismicCoordinator(id => {
+    const worker = new FakeWorker();
+    workers.set(id, worker);
+    return worker as unknown as Worker;
+  }, snapshot => {
+    if (snapshot.chunks[0]?.phase === "paused") throw error;
+  });
+  const expected = fixture.expected as ReferenceV1;
+  coordinator.start(events, expected, { runId: "checkpoint", pauseOn: { workerId: "A", chunkId: 0 } });
+  const worker = workers.get("A");
+  if (!worker) throw new Error("No existe el Worker A");
+  const { runId, workerId, chunkId, attemptToken } = assigned(worker);
+  worker.send({ runId, workerId, chunkId, attemptToken, type: "CHECKPOINT", processed: 1 });
+  expect(coordinator.getSnapshot()?.chunks[0]?.phase).toBe("paused");
+  expect(report).toHaveBeenCalledExactlyOnceWith("Error en onUpdate del coordinador", {
+    runId, status: "running", error,
+  });
+
+  coordinator.resumeWorker("A");
+  emitResult(worker, assigned(worker));
+  await vi.waitFor(() => expect(coordinator.getSnapshot()).toMatchObject({ status: "verified", result: expected }));
+});
+
+test("cancelar durante el segundo digest descarta el desenlace", async () => {
+  const run = verificationHarness();
+  run.start();
+  run.commit();
+  expect(run.digest).toHaveBeenCalledTimes(1);
+  const second = run.holdNextDigest();
+  await second.started;
+  expect(run.digest).toHaveBeenCalledTimes(2);
+  expect(run.snapshot().status).toBe("verifying");
+
+  run.coordinator.dispose();
+  const cancelled = run.snapshot();
+  const emissions = run.updates.length;
+  await second.settle();
+  expect(cancelled).toMatchObject({ status: "failed", result: undefined });
+  expect(run.snapshot()).toEqual(cancelled);
+  expect(terminalEvents(cancelled)).toEqual(["run_disposed"]);
+  expect(run.updates).toHaveLength(emissions);
+});
+
+test("un digest rechazado en la corrida vigente publica un solo fallo", async () => {
+  const run = verificationHarness();
+  const pending = run.holdNextDigest();
+  run.start();
+  run.commit();
+  await pending.settle("reject");
+  const snapshot = run.snapshot();
+  expect(snapshot).toMatchObject({ status: "failed", failure: "Error: digest interrumpido" });
+  expect(snapshot.result).toBeUndefined();
+  expect(terminalEvents(snapshot)).toEqual(["run_failed"]);
+  expect(run.updates.filter(update => update.status === "failed")).toEqual([snapshot]);
 });

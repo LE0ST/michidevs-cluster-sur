@@ -83,23 +83,55 @@ test.each([
   let slot: RunSlot = { runId: "old", generation: 1, status: "running" };
   const deferred = Promise.withResolvers<void>();
   const close = vi.fn();
+  const publish = vi.fn();
   const task = verifyCommittedRun(() => slot, close, () => {
     expect(slot.status).toBe("verifying");
     expect(close).toHaveBeenCalledTimes(1);
     return deferred.promise;
-  });
+  }, publish);
   slot = { runId, generation, status: "verifying" };
   if (rejectHash) deferred.reject(new Error("old")); else deferred.resolve();
   await task;
+  expect(publish).not.toHaveBeenCalled();
   expect(slot).toEqual({ runId, generation, status: "verifying" });
 });
 
 test("verificación vigente informa éxito y fallo", async () => {
   for (const success of [true, false]) {
     const slot: RunSlot = { runId: "r", generation: 1, status: "running" };
+    const publish = vi.fn();
     await verifyCommittedRun(() => slot, () => {}, async () => {
       if (!success) throw new Error("digest");
-    });
-    expect(slot.status).toBe(success ? "verified" : "failed");
+      return "resultado";
+    }, publish);
+    expect(slot.status).toBe("verifying");
+    expect(publish).toHaveBeenCalledExactlyOnceWith(slot, success
+      ? { status: "verified", result: "resultado" }
+      : { status: "failed", failure: "Error: digest" });
   }
+});
+
+test.each(["verified", "failed"] as const)("la API de tres argumentos conserva la transición a %s", async status => {
+  const slot: RunSlot = { runId: "m0.1", generation: 1, status: "running" };
+  const close = vi.fn();
+  const digest = Promise.withResolvers<void>();
+  const task = verifyCommittedRun(() => slot, close, () => digest.promise);
+  expect(slot.status).toBe("verifying");
+  expect(close).toHaveBeenCalledTimes(1);
+  if (status === "failed") digest.reject(new Error("digest"));
+  else digest.resolve();
+  await task;
+  expect(slot.status).toBe(status);
+  expect(slot.failure).toBe(status === "failed" ? "Error: digest" : undefined);
+});
+
+test("la API de tres argumentos respeta un estado terminal fijado durante la verificación", async () => {
+  const slot: RunSlot = { runId: "m0.1", generation: 1, status: "running" };
+  const digest = Promise.withResolvers<void>();
+  const task = verifyCommittedRun(() => slot, () => {}, () => digest.promise);
+  slot.status = "failed";
+  slot.failure = "cancelada";
+  digest.resolve();
+  await task;
+  expect(slot).toEqual({ runId: "m0.1", generation: 1, status: "failed", failure: "cancelada" });
 });
