@@ -5,7 +5,7 @@ import type { ReferenceV1, SeismicEvent } from "../../src/domain/catalog";
 import type { CoordinatorToWorker, WorkerId } from "../../src/workers/protocol";
 import { aggregateEvents, buildReference } from "../../src/domain/scientific-engine";
 import { SeismicCoordinator } from "../../src/coordinator/engine";
-import type { CoordinatorSnapshot } from "../../src/coordinator/engine";
+import type { CoordinatorOptions, CoordinatorSnapshot } from "../../src/coordinator/engine";
 import fixture from "../parity_fixture.json";
 
 class FakeWorker extends EventTarget {
@@ -714,4 +714,60 @@ test("un digest rechazado en la corrida vigente publica un solo fallo", async ()
   expect(snapshot.result).toBeUndefined();
   expect(terminalEvents(snapshot)).toEqual(["run_failed"]);
   expect(run.updates.filter(update => update.status === "failed")).toEqual([snapshot]);
+});
+
+function lifecycleHarness(onUpdate?: (snapshot: CoordinatorSnapshot) => void) {
+  const workers = new Map<WorkerId, FakeWorker>();
+  const factory = vi.fn((id: WorkerId) => {
+    const worker = new FakeWorker();
+    workers.set(id, worker);
+    return worker as unknown as Worker;
+  });
+  return {
+    coordinator: new SeismicCoordinator(factory, onUpdate),
+    factory,
+    worker: (id: WorkerId) => workers.get(id)!,
+    expected: fixture.expected as ReferenceV1,
+  };
+}
+
+test.each([
+  ["catálogo", [{ ...events[0], lat: NaN }], fixture.expected, {}],
+  ["chunkSize", events, fixture.expected, { chunkSize: Number.MAX_SAFE_INTEGER + 1 }],
+  ["runId vacío", events, fixture.expected, { runId: " " }],
+  ["runId no textual", events, fixture.expected, { runId: 42 }],
+  ["esquema", events, { ...fixture.expected, schemaVersion: "2" }, {}],
+  ["estadística", events, { ...fixture.expected, statistics: { ...fixture.expected.statistics, meanDepthKm: Infinity } }, {}],
+  ["conteos", events, { ...fixture.expected, monthlyCounts: { "2024-01": -1 } }, {}],
+  ["hash", events, { ...fixture.expected, integrity: { ...fixture.expected.integrity, recordsHash: "invalido" } }, {}],
+  ["Worker de pausa", events, fixture.expected, { pauseOn: { workerId: "C", chunkId: 0 } }],
+  ["lote de pausa", events, fixture.expected, { pauseOn: { workerId: "A", chunkId: 1 } }],
+] as const)("M2.3-A: preflight inválido (%s) conserva la corrida activa", async (_, input, reference, options) => {
+  const { coordinator, factory, worker, expected } = lifecycleHarness();
+  coordinator.start(events, expected, { runId: "activa", chunkSize: 5 });
+  const before = coordinator.getSnapshot();
+  expect(() => coordinator.start(input, reference as ReferenceV1, options as CoordinatorOptions)).toThrow();
+  expect(coordinator.getSnapshot()).toEqual(before);
+  expect(factory).toHaveBeenCalledTimes(2);
+  expect(worker("A").terminated).toBe(false);
+  expect(worker("B").terminated).toBe(false);
+  emitResult(worker("A"), assigned(worker("A")));
+  emitResult(worker("B"), assigned(worker("B")));
+  await vi.waitFor(() => expect(coordinator.getSnapshot()).toMatchObject({ status: "verified", result: expected }));
+});
+
+test("M2.3-A: reemplazar con el mismo runId descarta el resultado del Worker anterior", async () => {
+  const { coordinator, factory, worker, expected } = lifecycleHarness();
+  coordinator.start(events, expected, { runId: "reusado" });
+  const previousA = worker("A");
+  const previousB = worker("B");
+  coordinator.start(events, expected, { runId: "reusado" });
+  expect(previousA.terminated).toBe(true);
+  expect(previousB.terminated).toBe(true);
+  expect(factory).toHaveBeenCalledTimes(4);
+  const before = coordinator.getSnapshot();
+  emitResult(previousA, assigned(previousA));
+  expect(coordinator.getSnapshot()).toEqual(before);
+  emitResult(worker("A"), assigned(worker("A")));
+  await vi.waitFor(() => expect(coordinator.getSnapshot()).toMatchObject({ status: "verified", result: expected }));
 });

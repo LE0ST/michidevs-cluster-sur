@@ -74,6 +74,74 @@ function hasExactKeys(value: Record<string, unknown>, keys: readonly string[]): 
   return actual.length === keys.length && keys.every(key => Object.hasOwn(value, key));
 }
 
+function validCounts(value: unknown, total: number, keys?: readonly string[]): boolean {
+  if (!isObject(value) || (keys && !hasExactKeys(value, keys))) return false;
+  let sum = 0;
+  for (const [key, count] of Object.entries(value)) {
+    if ((!keys && !/^\d{4}-(0[1-9]|1[0-2])$/.test(key)) ||
+        typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) return false;
+    sum += count;
+    if (sum > total) return false;
+  }
+  return sum === total;
+}
+
+function validateExpectedReference(value: unknown): void {
+  if (!isObject(value) || !hasExactKeys(value, [
+    "schemaVersion", "totalEvents", "monthlyCounts", "magnitudeCounts",
+    "depthCounts", "statistics", "integrity",
+  ]) || value.schemaVersion !== "1.0") {
+    throw new TypeError("expectedReference: esquema v1.0 inválido");
+  }
+  const { totalEvents, statistics, integrity } = value;
+  if (typeof totalEvents !== "number" || !Number.isSafeInteger(totalEvents) || totalEvents < 0 ||
+      !validCounts(value.monthlyCounts, totalEvents) ||
+      !validCounts(value.magnitudeCounts, totalEvents, ["4.5-4.9", "5.0-5.9", "6.0-6.9", "7.0-7.9", "8.0+"]) ||
+      !validCounts(value.depthCounts, totalEvents, ["shallow", "intermediate", "deep"])) {
+    throw new TypeError("expectedReference: conteos inválidos");
+  }
+  if (!isObject(statistics) || !hasExactKeys(statistics, [
+    "minMagnitude", "maxMagnitude", "meanMagnitude", "minDepthKm", "maxDepthKm", "meanDepthKm",
+  ]) || !Object.values(statistics).every(Number.isFinite)) {
+    throw new TypeError("expectedReference: estadísticas inválidas");
+  }
+  const isHash = (hash: unknown) => typeof hash === "string" && hash.length === 64 && /^[0-9a-f]+$/.test(hash);
+  if (!isObject(integrity) || !hasExactKeys(integrity, [
+    "algorithm", "canonicalizationVersion", "recordsHash", "aggregatesHash",
+  ]) || integrity.algorithm !== "SHA-256" || integrity.canonicalizationVersion !== "1.0" ||
+      !isHash(integrity.recordsHash) || !isHash(integrity.aggregatesHash)) {
+    throw new TypeError("expectedReference: integridad inválida");
+  }
+}
+
+function prepareRun(events: readonly SeismicEvent[], expectedReference: ReferenceV1, options: CoordinatorOptions) {
+  validateCatalog(events);
+  const chunkSize = options.chunkSize === undefined ? 128 : options.chunkSize;
+  if (!Number.isSafeInteger(chunkSize) || chunkSize < 1) {
+    throw new RangeError("chunkSize debe ser un entero seguro positivo");
+  }
+  const runId = options.runId === undefined ? globalThis.crypto.randomUUID() : options.runId;
+  if (typeof runId !== "string" || runId.trim().length === 0) throw new TypeError("runId vacío o inválido");
+  validateExpectedReference(expectedReference);
+
+  const totalEvents = events.length;
+  const chunkCount = Math.ceil(totalEvents / chunkSize);
+  const pauseOn = options.pauseOn;
+  if (pauseOn !== undefined && (!isObject(pauseOn) ||
+      (pauseOn.workerId !== "A" && pauseOn.workerId !== "B") ||
+      !Number.isSafeInteger(pauseOn.chunkId) || pauseOn.chunkId < 0 || pauseOn.chunkId >= chunkCount)) {
+    throw new RangeError("pauseOn debe indicar un Worker y un lote existentes");
+  }
+  const chunkRecords = new Map<number, readonly SeismicEvent[]>();
+  const chunks = new Map<number, ChunkState>();
+  for (let chunkId = 0; chunkId < chunkCount; chunkId++) {
+    const start = chunkId * chunkSize;
+    chunkRecords.set(chunkId, events.slice(start, start + chunkSize));
+    chunks.set(chunkId, { status: "queued", lastToken: 0 });
+  }
+  return { runId, totalEvents, chunkRecords, chunks };
+}
+
 function sameJson(left: unknown, right: unknown): boolean {
   const sort = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(sort);
@@ -131,47 +199,33 @@ export class SeismicCoordinator {
     expectedReference: ReferenceV1,
     options: CoordinatorOptions = {},
   ): string {
+    const { runId, totalEvents, chunkRecords, chunks } = prepareRun(events, expectedReference, options);
     this.closeWorkers();
-    validateCatalog(events);
-    const chunkSize = options.chunkSize ?? 128;
-    if (!Number.isSafeInteger(chunkSize) || chunkSize < 1) {
-      throw new RangeError("chunkSize debe ser un entero positivo");
-    }
-
-    const runId = options.runId ?? globalThis.crypto.randomUUID();
-    if (!runId) throw new TypeError("runId vacío");
     this.generation++;
     const run: RunSlot = { runId, generation: this.generation, status: "running" };
     this.slot = run;
     this.expectedReference = expectedReference;
     this.options = options;
-    this.totalEvents = events.length;
+    this.totalEvents = totalEvents;
     this.finalResult = undefined;
     this.history = [];
     this.sequence = 0;
-    this.chunkRecords = new Map();
-    this.ledger = {
-      workers: { A: "idle", B: "idle" },
-      chunks: new Map(),
-    };
+    this.chunkRecords = chunkRecords;
+    this.ledger = { workers: { A: "idle", B: "idle" }, chunks };
 
-    let chunkId = 0;
-    for (let start = 0; start < events.length; start += chunkSize) {
-      const rows = events.slice(start, start + chunkSize);
-      this.chunkRecords.set(chunkId, rows);
-      this.ledger.chunks.set(chunkId, { status: "queued", lastToken: 0 });
-      chunkId++;
-    }
-
-    this.record("run_started", { detail: "Snapshot de " + events.length + " eventos" });
+    this.record("run_started", { detail: "Snapshot de " + totalEvents + " eventos" });
     for (const workerId of WORKER_IDS) {
       try {
         const worker = this.workerFactory(workerId, runId);
         this.workers.set(workerId, worker);
         const channel = bindChannel(
           worker,
-          data => this.handleMessage(workerId, data),
-          reason => this.handleWorkerLoss(workerId, reason),
+          data => {
+            if (this.slot === run) this.handleMessage(workerId, data);
+          },
+          reason => {
+            if (this.slot === run) this.handleWorkerLoss(workerId, reason);
+          },
         );
         this.channels.set(workerId, channel);
         this.record("worker_created", { workerId });
