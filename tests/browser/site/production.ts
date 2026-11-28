@@ -27,6 +27,7 @@ const productionProbe = {
   terminateA: () => coordinator.terminateWorker("A"),
   terminateB: () => coordinator.terminateWorker("B"),
   resumeA: () => coordinator.resumeWorker("A"),
+  pingA: () => coordinator["requestProbe"]("A"),
 };
 
 Object.assign(window, { productionProbe });

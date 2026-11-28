@@ -9,12 +9,22 @@ Una asignación se identifica por `(runId, chunkId, workerId, attemptToken)`. El
 | Dirección | Mensaje | Semántica |
 | --- | --- | --- |
 | Coordinador → Worker | `ASSIGN` con eventos y `pauseAfterFirst` | Una asignación vigente al Worker libre. Reprocesar el lote desde el primer registro. |
+| Coordinador → Worker | `PING` con `probeId` | Consulta puntual sobre la asignación vigente. |
+| Worker → coordinador | `PONG` con `probeId` y `phase: "processing" o "paused"` | Responde con la identidad de la asignación y su fase observada. |
 | Worker → coordinador | `CHECKPOINT` con `processed: 1` | Solo en el intento señalado para demostración. Tras incorporar el primer registro y sus contadores locales, el Worker conserva el parcial, cede al bucle de eventos y espera. El coordinador marca `paused`. |
 | Coordinador → Worker | `RESUME` | Continuar exclusivamente la asignación pausada con la misma identidad, desde el segundo registro. Un lote de un solo evento también espera: tras RESUME puede emitir RESULT inmediatamente. El superviviente no hereda el parcial. |
 | Worker → coordinador | `RESULT` con `records` y `aggregates` | Registros procesados con sus valores originales y conteos parciales del mismo lote. Es el único mensaje que puede confirmar un lote. |
 | Worker → coordinador | `ERROR` con detalle | El intento vigente ha fallado durante el procesamiento. Los parciales locales se descartan. |
 
 La orden del botón de caída llega al coordinador y allí se llama a `worker.terminate()` sobre la instancia seleccionada. La recuperación se inicia en ese mismo manejador. Esperar un acuse del hilo terminado dejaría la cola bloqueada. [Especificación de Web Workers](https://html.spec.whatwg.org/multipage/workers.html#dom-worker-terminate-dev)
+
+### Disponibilidad del Worker (M2.4-A)
+
+Cada `PING` y `PONG` incluye los cuatro campos de identidad de la asignación. El `probeId` es un entero seguro positivo, aumenta por corrida y permite una sola consulta pendiente por Worker. El coordinador registra la consulta antes de enviar. El Worker ignora consultas mal formadas o ajenas a su asignación activa. Durante el procesamiento puede responder cuando cede al bucle de eventos. Durante un checkpoint también responde, con `phase: "paused"`, sin reanudar ni tocar el parcial.
+
+El coordinador acepta una sola respuesta del canal físico vigente, si coincide la corrida, el lote, el dueño, el token y el identificador pendiente. Una respuesta inesperada, duplicada, inválida u obsoleta del canal vigente queda registrada como `probe_rejected`. Los canales retirados y los de generaciones anteriores quedan desconectados de la corrida actual. `RESULT`, la retirada del Worker y el cierre invalidan las consultas correspondientes. Si falla el envío de `PING`, se elimina la consulta y se registra `probe_send_failed`, sin tratarlo como fallo del lote.
+
+Recibir `PONG` confirma que el Worker atendió la consulta. La fase reportada es diagnóstica y no representa avance, commit ni transición del coordinador. M2.4-A no programa consultas periódicas ni aplica timeout o acciones automáticas ante el silencio.
 
 ## Máquina de estados y política de fallos
 

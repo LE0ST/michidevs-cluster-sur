@@ -5,7 +5,7 @@ import type {
 } from "./protocol";
 import type { SeismicEvent } from "../domain/catalog";
 import { aggregateEvents, validateCatalog } from "../domain/scientific-engine";
-import { readAssignment } from "./envelope";
+import { isProbeId, readAssignment } from "./envelope";
 
 interface WorkerScope {
   onmessage: ((event: MessageEvent<unknown>) => void) | null;
@@ -67,6 +67,14 @@ function parseCommand(data: unknown): CoordinatorToWorker {
       throw new TypeError("RESUME con propiedades inválidas");
     }
     return { ...identity, type: "RESUME" };
+  }
+
+  if (data.type === "PING") {
+    if (!exactKeys(data, ["runId", "workerId", "chunkId", "attemptToken", "type", "probeId"]) ||
+        !isProbeId(data.probeId)) {
+      throw new TypeError("PING con propiedades inválidas");
+    }
+    return { ...identity, type: "PING", probeId: data.probeId };
   }
 
   throw new TypeError("Tipo de comando desconocido");
@@ -131,7 +139,8 @@ async function handleCommand(data: unknown): Promise<void> {
   try {
     command = parseCommand(data);
   } catch (error) {
-    sendError(identity, error);
+    // Una consulta de disponibilidad inválida no es un error del lote.
+    if (!isObject(data) || data.type !== "PING") sendError(identity, error);
     return;
   }
 
@@ -155,6 +164,18 @@ async function handleCommand(data: unknown): Promise<void> {
     };
     active = state;
     await processAssignment(state);
+    return;
+  }
+
+  if (command.type === "PING") {
+    if (active && sameAssignment(active.assignment, command)) {
+      scope.postMessage({
+        ...active.assignment,
+        type: "PONG",
+        probeId: command.probeId,
+        phase: active.paused ? "paused" : "processing",
+      });
+    }
     return;
   }
 

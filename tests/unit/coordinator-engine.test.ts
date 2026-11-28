@@ -985,3 +985,154 @@ test("M2.3-C: las mutaciones de onUpdate no cambian la corrida ni snapshots prev
   expect(received.at(-1)?.result?.integrity.aggregatesHash).toBe("observador");
   expect(coordinator.getSnapshot()?.history[0].type).toBe("run_started");
 });
+
+type Ping = Extract<CoordinatorToWorker, { type: "PING" }>;
+
+function lastPing(worker: FakeWorker): Ping {
+  const ping = worker.messages.at(-1) as Ping;
+  expect(ping.type).toBe("PING");
+  return ping;
+}
+
+function probeHistory(coordinator: SeismicCoordinator, type: string) {
+  return coordinator.getSnapshot()?.history.filter(event => event.type === type);
+}
+
+test.each(["processing", "paused"] as const)("M2.4-A: PONG en %s observa sin cambiar el lote", async phase => {
+  const { coordinator, worker, expected } = lifecycleHarness();
+  coordinator.start(events, expected, {
+    pauseOn: phase === "paused" ? { workerId: "A", chunkId: 0 } : undefined,
+  });
+  const a = worker("A");
+  const command = assigned(a);
+  if (phase === "paused") {
+    const { runId, workerId, chunkId, attemptToken } = command;
+    a.send({ runId, workerId, chunkId, attemptToken, type: "CHECKPOINT", processed: 1 });
+  }
+  const before = coordinator.getSnapshot()!;
+  expect(before.chunks[0].phase).toBe(phase);
+
+  // El doble entrega PONG durante postMessage para probar el orden del registro.
+  const post = a.postMessage.bind(a);
+  vi.spyOn(a, "postMessage").mockImplementationOnce(message => {
+    post(message);
+    a.send({ ...lastPing(a), type: "PONG", phase });
+  });
+  expect(coordinator["requestProbe"]("A")).toBe(1);
+  const after = coordinator.getSnapshot()!;
+  expect(after.history.slice(before.history.length)).toMatchObject([
+    { type: "probe_sent", workerId: "A", chunkId: 0, attemptToken: 1, probeId: 1 },
+    { type: "probe_answered", workerId: "A", chunkId: 0, attemptToken: 1, probeId: 1, reportedPhase: phase },
+  ]);
+  expect(after).toEqual({ ...before, history: after.history });
+  expect(coordinator["pendingProbes"].size).toBe(0);
+
+  if (phase === "paused") coordinator.resumeWorker("A");
+  emitResult(a, command);
+  await vi.waitFor(() => expect(coordinator.getSnapshot()).toMatchObject({
+    status: "verified", committedEvents: events.length, result: expected,
+  }));
+  expect(probeHistory(coordinator, "chunk_committed")).toHaveLength(1);
+});
+
+test("M2.4-A: correlación exacta, canal, duplicados y una consulta por Worker", () => {
+  const { coordinator, worker, expected } = lifecycleHarness();
+  coordinator.start(events, expected, { chunkSize: 5, runId: "activa" });
+  const a = worker("A");
+  const b = worker("B");
+  expect(coordinator["requestProbe"]("A")).toBe(1);
+  expect(coordinator["requestProbe"]("A")).toBeUndefined();
+  expect(a.messages).toHaveLength(2);
+  expect(coordinator["requestProbe"]("B")).toBe(2);
+  const pong = { ...lastPing(a), type: "PONG", phase: "paused" };
+  const before = coordinator.getSnapshot()!;
+  for (const invalid of [
+    { probeId: 2 }, { probeId: 0 }, { probeId: 1.5 }, { probeId: Number.MAX_SAFE_INTEGER + 1 },
+    { phase: "idle" }, { extra: true }, { runId: "anterior" },
+    { attemptToken: 2 }, { workerId: "B" }, { chunkId: 1 },
+  ]) a.send({ ...pong, ...invalid });
+  b.send(pong);
+  expect(probeHistory(coordinator, "probe_rejected")).toHaveLength(11);
+  expect(probeHistory(coordinator, "probe_answered")).toHaveLength(0);
+  expect(coordinator["requestProbe"]("A")).toBeUndefined();
+
+  a.send(pong);
+  a.send(pong);
+  expect(probeHistory(coordinator, "probe_rejected")).toHaveLength(12);
+  expect(probeHistory(coordinator, "probe_answered")).toMatchObject([{ workerId: "A", probeId: 1, reportedPhase: "paused" }]);
+  expect(coordinator.getSnapshot()).toEqual({ ...before, history: coordinator.getSnapshot()!.history });
+  expect(coordinator["requestProbe"]("A")).toBe(3);
+  expect(coordinator["requestProbe"]("B")).toBeUndefined();
+  coordinator.dispose();
+  expect(coordinator["pendingProbes"].size).toBe(0);
+});
+
+test("M2.4-A: RESULT invalida la consulta aunque el mismo Worker reciba otro lote", () => {
+  const { coordinator, worker, expected } = lifecycleHarness();
+  coordinator.start(events, expected, { chunkSize: 4 });
+  const a = worker("A");
+  coordinator["requestProbe"]("A");
+  const late = { ...lastPing(a), type: "PONG", phase: "processing" };
+  emitResult(a, assigned(a));
+  expect(coordinator.getSnapshot()?.chunks[2]).toMatchObject({ workerId: "A", status: "assigned" });
+  expect(coordinator["requestProbe"]("A")).toBe(2);
+  a.send(late);
+  expect(probeHistory(coordinator, "probe_rejected")).toMatchObject([{ probeId: 1 }]);
+  a.send({ ...lastPing(a), type: "PONG", phase: "processing" });
+  expect(probeHistory(coordinator, "probe_answered")).toMatchObject([{ probeId: 2, chunkId: 2 }]);
+  expect(coordinator.getSnapshot()?.committedEvents).toBe(4);
+  coordinator.dispose();
+});
+
+test("M2.4-A: perder el Worker elimina la consulta sin transferirla al intento siguiente", () => {
+  const { coordinator, worker, expected } = lifecycleHarness();
+  coordinator.start(events, expected);
+  const a = worker("A");
+  coordinator["requestProbe"]("A");
+  const late = { ...lastPing(a), type: "PONG", phase: "processing" };
+  coordinator.terminateWorker("A");
+  expect(coordinator["pendingProbes"].size).toBe(0);
+  expect(coordinator["requestProbe"]("A")).toBeUndefined();
+  expect(coordinator["requestProbe"]("B")).toBe(2);
+  expect(lastPing(worker("B"))).toMatchObject({ chunkId: 0, attemptToken: 2 });
+  const after = coordinator.getSnapshot();
+  a.send(late);
+  expect(coordinator.getSnapshot()).toEqual(after);
+  coordinator.dispose();
+});
+
+test("M2.4-A: una corrida reemplazada no puede responder aunque coincida toda la identidad", () => {
+  const { coordinator, worker, expected } = lifecycleHarness();
+  coordinator.start(events, expected, { runId: "reusado" });
+  const previous = worker("A");
+  coordinator["requestProbe"]("A");
+  const oldPing = lastPing(previous);
+  coordinator.start(events, expected, { runId: "reusado" });
+  expect(coordinator["pendingProbes"].size).toBe(0);
+  expect(coordinator["requestProbe"]("A")).toBe(1);
+  expect(lastPing(worker("A"))).toEqual(oldPing);
+  const before = coordinator.getSnapshot();
+  previous.send({ ...oldPing, type: "PONG", phase: "processing" });
+  expect(coordinator.getSnapshot()).toEqual(before);
+  worker("A").send({ ...oldPing, type: "PONG", phase: "processing" });
+  expect(probeHistory(coordinator, "probe_answered")).toHaveLength(1);
+  coordinator.dispose();
+});
+
+test("M2.4-A: fallar postMessage de PING no deja una consulta ni retira al Worker", () => {
+  const { coordinator, worker, expected } = lifecycleHarness();
+  coordinator.start(events, expected);
+  const a = worker("A");
+  vi.spyOn(a, "postMessage").mockImplementationOnce(() => { throw new Error("envío rechazado"); });
+  const before = coordinator.getSnapshot()!;
+  expect(coordinator["requestProbe"]("A")).toBeUndefined();
+  const after = coordinator.getSnapshot()!;
+  expect(after).toEqual({ ...before, history: after.history });
+  expect(after.history.slice(before.history.length)).toMatchObject([
+    { type: "probe_sent", probeId: 1 },
+    { type: "probe_send_failed", probeId: 1, detail: "Error: envío rechazado" },
+  ]);
+  expect(a.terminated).toBe(false);
+  expect(coordinator["requestProbe"]("A")).toBe(2);
+  coordinator.dispose();
+});

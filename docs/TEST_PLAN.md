@@ -78,3 +78,9 @@ Playwright compila el banco aislado en raíz y subruta, valida los bytes reales 
 ## Orden propuesto para CI
 
 En GitHub Actions: verificar bytes y referencia Python → comprobar tipos y paridad TS con fixtures y catálogo → probar transiciones y salidas alteradas → compilar Vite y ejecutar las dos corridas en navegador → guardar traza y comparación esperado/obtenido. El banco versiona sus dependencias y su lockfile. La publicación del artefacto en Pages queda pendiente de la decisión de publicación.
+
+## Protocolo de disponibilidad (M2.4-A)
+
+- Vitest ejecuta el módulo del Worker con una cesión controlada y verifica PONG durante procesamiento y pausa, la identidad exacta y el descarte de PING sin asignación o con campos inválidos. El resultado del lote debe conservar registros y agregados.
+- Vitest comprueba correlación por canal, identidad y probeId, una consulta pendiente por Worker, duplicados, respuestas tardías, limpieza por RESULT, retirada, cierre y reemplazo de corrida con el mismo runId. Simula el error de envío de PING y compara lotes, commits, contadores y referencia científica antes y después de consultar.
+- Playwright ejecuta Workers nativos en Chromium en raíz y subruta. Consulta al Worker A en el checkpoint real y lo reanuda. Retiene una cesión del procesamiento desde el banco de pruebas para observar PONG antes de RESULT. Libera la cesión y exige 15 commits únicos, 1.901 eventos confirmados e igualdad con toda la referencia. La barrera pertenece a la prueba y no es un timeout ni una señal de avance.

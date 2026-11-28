@@ -12,7 +12,7 @@ import {
 } from "../domain/scientific-engine";
 import { assertReturnedRecords } from "../domain/returned-records";
 import type { Assignment, WorkerId } from "../workers/protocol";
-import { readAssignment } from "../workers/envelope";
+import { isProbeId, readAssignment } from "../workers/envelope";
 import { bindChannel } from "../workers/channel";
 import type { ChunkState, WorkerState } from "./state";
 import {
@@ -39,6 +39,8 @@ export interface CoordinatorEvent {
   readonly chunkId?: number;
   readonly attemptToken?: number;
   readonly detail?: string;
+  readonly probeId?: number;
+  readonly reportedPhase?: "processing" | "paused";
 }
 
 export interface ChunkSnapshot {
@@ -198,6 +200,11 @@ export class SeismicCoordinator {
   private totalEvents = 0;
   private sequence = 0;
   private generation = 0;
+  private probeSequence = 0;
+  private readonly pendingProbes = new Map<WorkerId, {
+    readonly assignment: Assignment;
+    readonly probeId: number;
+  }>();
 
   constructor(workerFactory: WorkerFactory = browserWorkerFactory,
               onUpdate: (snapshot: CoordinatorSnapshot) => void = () => {}) {
@@ -222,6 +229,7 @@ export class SeismicCoordinator {
     this.finalResult = undefined;
     this.history = [];
     this.sequence = 0;
+    this.probeSequence = 0;
     this.chunkRecords = chunkRecords;
     this.ledger = { workers: { A: "terminated", B: "terminated" }, chunks };
 
@@ -387,8 +395,90 @@ export class SeismicCoordinator {
     }
   }
 
+  private requestProbe(workerId: WorkerId): number | undefined {
+    const run = this.slot;
+    const ledger = this.ledger;
+    if (run?.status !== "running" || ledger?.workers[workerId] !== "busy" ||
+        this.pendingProbes.has(workerId)) return;
+
+    const chunk = [...ledger.chunks.values()].find(state =>
+      state.status === "assigned" && state.assignment.workerId === workerId,
+    );
+    if (!chunk || chunk.status !== "assigned") return;
+    const assignment = chunk.assignment;
+    const probeId = this.probeSequence + 1;
+    const details = { workerId, chunkId: assignment.chunkId, attemptToken: assignment.attemptToken };
+    const worker = this.workers.get(workerId);
+    if (!worker || !this.channels.get(workerId)?.isActiveFor(worker) || !isProbeId(probeId)) {
+      this.record("probe_send_failed", {
+        ...details, detail: isProbeId(probeId) ? "Canal de consulta no disponible" : "Secuencia de consultas agotada",
+      });
+      this.emit();
+      return;
+    }
+
+    const pending = { assignment, probeId };
+    this.probeSequence = probeId;
+    this.pendingProbes.set(workerId, pending);
+    this.record("probe_sent", { ...details, probeId });
+    try {
+      worker.postMessage({ ...assignment, type: "PING", probeId });
+    } catch (error) {
+      if (this.slot === run && this.pendingProbes.get(workerId) === pending) {
+        this.pendingProbes.delete(workerId);
+        this.record("probe_send_failed", { ...details, probeId, detail: String(error) });
+        this.emit();
+      }
+      return;
+    }
+    if (this.slot === run && this.pendingProbes.get(workerId) === pending) this.emit();
+    return probeId;
+  }
+
+  private handlePong(workerId: WorkerId, data: Record<string, unknown>): void {
+    const probeId = isProbeId(data.probeId) ? data.probeId : undefined;
+    const pending = this.pendingProbes.get(workerId);
+    const reject = (detail: string, assignment?: Assignment) => {
+      this.record("probe_rejected", {
+        workerId, probeId, detail,
+        chunkId: assignment?.chunkId, attemptToken: assignment?.attemptToken,
+      });
+      this.emit();
+    };
+
+    let assignment: Assignment;
+    try {
+      assignment = readAssignment(data);
+    } catch {
+      reject("Identidad de PONG inválida");
+      return;
+    }
+    if (!hasExactKeys(data, ["runId", "workerId", "chunkId", "attemptToken", "type", "probeId", "phase"]) ||
+        probeId === undefined || (data.phase !== "processing" && data.phase !== "paused")) {
+      reject("Esquema de PONG inválido", assignment);
+      return;
+    }
+    const chunk = this.ledger?.chunks.get(assignment.chunkId);
+    if (assignment.workerId !== workerId || assignment.runId !== this.slot?.runId ||
+        chunk?.status !== "assigned" || !assignmentMatches(chunk.assignment, assignment) ||
+        !pending || pending.probeId !== probeId || !assignmentMatches(pending.assignment, assignment)) {
+      reject("PONG sin consulta y asignación vigentes en este canal", assignment);
+      return;
+    }
+    this.pendingProbes.delete(workerId);
+    this.record("probe_answered", {
+      workerId, probeId, chunkId: assignment.chunkId, attemptToken: assignment.attemptToken,
+      reportedPhase: data.phase,
+    });
+    this.emit();
+  }
+
   private handleMessage(channelWorkerId: WorkerId, data: unknown): void {
     if (!this.ledger || !this.slot || this.slot.status !== "running") return;
+    if (isObject(data) && data.type === "PONG") {
+      this.handlePong(channelWorkerId, data);
+      return;
+    }
     let assignment: Assignment;
     try {
       assignment = readAssignment(data);
@@ -493,6 +583,7 @@ export class SeismicCoordinator {
         assignment: chunk.assignment,
         result,
       });
+      this.pendingProbes.delete(channelWorkerId);
       this.ledger.workers[channelWorkerId] = "idle";
       this.record("chunk_committed", {
         workerId: channelWorkerId, chunkId: assignment.chunkId,
@@ -643,6 +734,7 @@ export class SeismicCoordinator {
   private closeWorker(workerId: WorkerId): void {
     const channel = this.channels.get(workerId);
     const worker = this.workers.get(workerId);
+    this.pendingProbes.delete(workerId);
     this.channels.delete(workerId);
     this.workers.delete(workerId);
     if (channel) channel.close();

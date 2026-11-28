@@ -11,3 +11,7 @@ export function readAssignment(data: unknown): Assignment {
   }
   return { runId, workerId, chunkId, attemptToken };
 }
+
+export function isProbeId(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}

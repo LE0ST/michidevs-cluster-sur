@@ -7,7 +7,12 @@ import type { CoordinatorToWorker } from "../../src/workers/protocol";
 const reference = JSON.parse(readFileSync(new URL("../../data/reference.json", import.meta.url), "utf8"));
 
 type ProductionWindow = Window & {
-  productionProbe?: { snapshot: () => CoordinatorSnapshot | null; terminateA: () => void };
+  productionProbe?: {
+    snapshot: () => CoordinatorSnapshot | null;
+    terminateA: () => void;
+    resumeA: () => void;
+    pingA: () => number | undefined;
+  };
   recoveryGate?: {
     state: () => { holding: boolean; nativeTerminations: string[] };
     release: () => void;
@@ -140,4 +145,64 @@ test("dos Workers de producción procesan el catálogo y recuperan un lote inter
       },
     }),
   });
+});
+
+test("el Worker nativo responde PONG durante pausa y procesamiento", async ({ page, baseURL }) => {
+  const created: PlaywrightWorker[] = [];
+  page.on("worker", worker => created.push(worker));
+  await page.goto(new URL("production.html", baseURL!).toString());
+  const read = () => page.evaluate(() => (window as ProductionWindow).productionProbe?.snapshot());
+  await expect.poll(async () => (await read())?.chunks[0]?.phase).toBe("paused");
+  const paused = (await read())!;
+  await expect.poll(() => created.length).toBe(2);
+  const workers = await Promise.all(created.map(async worker => ({
+    worker, name: await worker.evaluate(() => self.name),
+  })));
+  const a = workers.find(({ name }) => name === paused.runId + "/A")?.worker;
+  if (!a) throw new Error("No se encontró el Worker nativo pausado");
+
+  const answer = async (probeId: number, reportedPhase: string) => {
+    await expect.poll(async () => (await read())?.history).toContainEqual(expect.objectContaining({
+      type: "probe_answered", workerId: "A", chunkId: 0, attemptToken: 1, probeId, reportedPhase,
+    }));
+    expect((await read())?.chunks[0]).toMatchObject({ status: "assigned", phase: reportedPhase });
+  };
+  expect(await page.evaluate(() => (window as ProductionWindow).productionProbe!.pingA())).toBe(1);
+  await answer(1, "paused");
+
+  // Retener una cesión que el Worker real ya hace al bucle de eventos.
+  await a.evaluate(() => {
+    const scope = self as unknown as {
+      setTimeout(handler: TimerHandler, delay?: number, ...args: unknown[]): number;
+      releaseLivenessYield?: () => void;
+    };
+    const nativeTimeout = scope.setTimeout.bind(scope);
+    scope.setTimeout = (handler, delay, ...args) => {
+      if (delay !== 0 || typeof handler !== "function") return nativeTimeout(handler, delay, ...args);
+      scope.setTimeout = nativeTimeout;
+      scope.releaseLivenessYield = () => { nativeTimeout(handler, 0, ...args); };
+      return 0;
+    };
+  });
+  expect(await page.evaluate(() => {
+    const probe = (window as ProductionWindow).productionProbe!;
+    probe.resumeA();
+    return probe.pingA();
+  })).toBe(2);
+  await answer(2, "processing");
+  await a.evaluate(() => {
+    const scope = self as typeof self & { releaseLivenessYield?: () => void };
+    if (!scope.releaseLivenessYield) throw new Error("El Worker no llegó a la barrera de procesamiento");
+    scope.releaseLivenessYield();
+    delete scope.releaseLivenessYield;
+  });
+
+  await expect.poll(async () => (await read())?.status).toBe("verified");
+  const completed = (await read())!;
+  expect(completed.result).toEqual(reference);
+  expect(completed.committedEvents).toBe(1901);
+  const commits = completed.history.filter(event => event.type === "chunk_committed");
+  expect(commits).toHaveLength(15);
+  expect(new Set(commits.map(event => event.chunkId)).size).toBe(15);
+  expect(completed.chunks[0]).toMatchObject({ status: "committed", workerId: "A", attemptToken: 1 });
 });
