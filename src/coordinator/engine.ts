@@ -1,0 +1,576 @@
+import type {
+  Aggregates,
+  ReferenceV1,
+  SeismicEvent,
+} from "../domain/catalog";
+import {
+  aggregateEvents,
+  buildReference,
+  combineAggregates,
+  validateCatalog,
+  verifyReference,
+} from "../domain/scientific-engine";
+import { assertReturnedRecords } from "../domain/returned-records";
+import type { Assignment, WorkerId } from "../workers/protocol";
+import { readAssignment } from "../workers/envelope";
+import { bindChannel } from "../workers/channel";
+import type { ChunkState, RunSlot, WorkerState } from "./state";
+import {
+  advancePhase,
+  initialPhase,
+  retireWorker,
+  verifyCommittedRun,
+} from "./transitions";
+
+export type WorkerFactory = (workerId: WorkerId, runId: string) => Worker;
+
+export interface CoordinatorOptions {
+  readonly chunkSize?: number;
+  readonly pauseOn?: { readonly workerId: WorkerId; readonly chunkId: number };
+  readonly runId?: string;
+}
+
+export interface CoordinatorEvent {
+  readonly sequence: number;
+  readonly atUtc: string;
+  readonly type: string;
+  readonly workerId?: WorkerId;
+  readonly chunkId?: number;
+  readonly attemptToken?: number;
+  readonly detail?: string;
+}
+
+export interface ChunkSnapshot {
+  readonly chunkId: number;
+  readonly status: ChunkState["status"];
+  readonly workerId?: WorkerId;
+  readonly attemptToken?: number;
+  readonly phase?: string;
+  readonly eventCount: number;
+}
+
+export interface CoordinatorSnapshot {
+  readonly runId: string;
+  readonly status: RunSlot["status"];
+  readonly totalEvents: number;
+  readonly committedEvents: number;
+  readonly totalChunks: number;
+  readonly workers: Readonly<Record<WorkerId, WorkerState>>;
+  readonly chunks: readonly ChunkSnapshot[];
+  readonly history: readonly CoordinatorEvent[];
+  readonly result?: ReferenceV1;
+  readonly failure?: string;
+}
+
+const WORKER_IDS: readonly WorkerId[] = ["A", "B"];
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function hasExactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
+  const actual = Reflect.ownKeys(value);
+  return actual.length === keys.length && keys.every(key => Object.hasOwn(value, key));
+}
+
+function sameJson(left: unknown, right: unknown): boolean {
+  const sort = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(sort);
+    if (isObject(value)) {
+      return Object.fromEntries(
+        Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+          .map(([key, child]) => [key, sort(child)]),
+      );
+    }
+    return value;
+  };
+  return JSON.stringify(sort(left)) === JSON.stringify(sort(right));
+}
+
+function assignmentMatches(left: Assignment, right: Assignment): boolean {
+  return left.runId === right.runId &&
+    left.workerId === right.workerId &&
+    left.chunkId === right.chunkId &&
+    left.attemptToken === right.attemptToken;
+}
+
+export const browserWorkerFactory: WorkerFactory = (workerId, runId) =>
+  new Worker(new URL("../workers/catalog.worker.ts", import.meta.url), {
+    type: "module",
+    name: runId + "/" + workerId,
+  });
+
+export class SeismicCoordinator {
+  private readonly workers = new Map<WorkerId, Worker>();
+  private readonly channels = new Map<WorkerId, ReturnType<typeof bindChannel>>();
+  private readonly onUpdate: (snapshot: CoordinatorSnapshot) => void;
+  private readonly workerFactory: WorkerFactory;
+  private slot: RunSlot | null = null;
+  private ledger: {
+    workers: Record<WorkerId, WorkerState>;
+    chunks: Map<number, ChunkState>;
+  } | null = null;
+  private chunkRecords = new Map<number, readonly SeismicEvent[]>();
+  private expectedReference: ReferenceV1 | null = null;
+  private options: CoordinatorOptions = {};
+  private history: CoordinatorEvent[] = [];
+  private finalResult: ReferenceV1 | undefined;
+  private totalEvents = 0;
+  private sequence = 0;
+  private generation = 0;
+
+  constructor(workerFactory: WorkerFactory = browserWorkerFactory,
+              onUpdate: (snapshot: CoordinatorSnapshot) => void = () => {}) {
+    this.workerFactory = workerFactory;
+    this.onUpdate = onUpdate;
+  }
+
+  start(
+    events: readonly SeismicEvent[],
+    expectedReference: ReferenceV1,
+    options: CoordinatorOptions = {},
+  ): string {
+    this.closeWorkers();
+    validateCatalog(events);
+    const chunkSize = options.chunkSize ?? 128;
+    if (!Number.isSafeInteger(chunkSize) || chunkSize < 1) {
+      throw new RangeError("chunkSize debe ser un entero positivo");
+    }
+
+    const runId = options.runId ?? globalThis.crypto.randomUUID();
+    if (!runId) throw new TypeError("runId vacío");
+    this.generation++;
+    this.slot = { runId, generation: this.generation, status: "running" };
+    this.expectedReference = expectedReference;
+    this.options = options;
+    this.totalEvents = events.length;
+    this.finalResult = undefined;
+    this.history = [];
+    this.sequence = 0;
+    this.chunkRecords = new Map();
+    this.ledger = {
+      workers: { A: "idle", B: "idle" },
+      chunks: new Map(),
+    };
+
+    let chunkId = 0;
+    for (let start = 0; start < events.length; start += chunkSize) {
+      const rows = events.slice(start, start + chunkSize);
+      this.chunkRecords.set(chunkId, rows);
+      this.ledger.chunks.set(chunkId, { status: "queued", lastToken: 0 });
+      chunkId++;
+    }
+
+    this.record("run_started", { detail: "Snapshot de " + events.length + " eventos" });
+    for (const workerId of WORKER_IDS) {
+      try {
+        const worker = this.workerFactory(workerId, runId);
+        this.workers.set(workerId, worker);
+        const channel = bindChannel(
+          worker,
+          data => this.handleMessage(workerId, data),
+          reason => this.handleWorkerLoss(workerId, reason),
+        );
+        this.channels.set(workerId, channel);
+        this.record("worker_created", { workerId });
+      } catch (error) {
+        this.handleWorkerCreationFailure(workerId, error);
+      }
+    }
+
+    this.emit();
+    this.dispatchAvailable();
+    return runId;
+  }
+
+  getSnapshot(): CoordinatorSnapshot | null {
+    if (!this.slot || !this.ledger) return null;
+    const chunks: ChunkSnapshot[] = [];
+    let committedEvents = 0;
+
+    for (const [chunkId, state] of this.ledger.chunks) {
+      if (state.status === "committed") {
+        committedEvents += state.result.records.length;
+        chunks.push({
+          chunkId,
+          status: state.status,
+          workerId: state.assignment.workerId,
+          attemptToken: state.assignment.attemptToken,
+          eventCount: state.result.records.length,
+        });
+      } else if (state.status === "assigned") {
+        chunks.push({
+          chunkId,
+          status: state.status,
+          workerId: state.assignment.workerId,
+          attemptToken: state.assignment.attemptToken,
+          phase: state.phase,
+          eventCount: this.chunkRecords.get(chunkId)?.length ?? 0,
+        });
+      } else {
+        chunks.push({
+          chunkId,
+          status: state.status,
+          eventCount: this.chunkRecords.get(chunkId)?.length ?? 0,
+        });
+      }
+    }
+
+    return {
+      runId: this.slot.runId,
+      status: this.slot.status,
+      totalEvents: this.totalEvents,
+      committedEvents,
+      totalChunks: this.ledger.chunks.size,
+      workers: { ...this.ledger.workers },
+      chunks,
+      history: [...this.history],
+      result: this.finalResult,
+      failure: this.slot.failure,
+    };
+  }
+
+  terminateWorker(workerId: WorkerId): void {
+    const channel = this.channels.get(workerId);
+    if (!channel) throw new Error("Worker " + workerId + " no está activo");
+    this.record("termination_requested", { workerId });
+    channel.terminate();
+  }
+
+  resumeWorker(workerId: WorkerId): void {
+    if (!this.ledger || !this.slot || this.slot.status !== "running") {
+      throw new Error("No hay una corrida activa");
+    }
+    const entry = [...this.ledger.chunks.entries()].find(([, state]) =>
+      state.status === "assigned" &&
+      state.assignment.workerId === workerId &&
+      state.phase === "paused",
+    );
+    if (!entry) throw new Error("Worker " + workerId + " no tiene un checkpoint pausado");
+    const [chunkId, state] = entry;
+    if (state.status !== "assigned") return;
+    const nextPhase = advancePhase(state, "RESUME");
+    this.ledger.chunks.set(chunkId, { ...state, ...nextPhase });
+    const command = { ...state.assignment, type: "RESUME" as const };
+    this.record("worker_resumed", {
+      workerId,
+      chunkId,
+      attemptToken: state.assignment.attemptToken,
+    });
+    try {
+      this.workers.get(workerId)?.postMessage(command);
+    } catch (error) {
+      this.channels.get(workerId)?.terminate();
+      if (!this.channels.has(workerId)) this.failRun("No se pudo reanudar: " + String(error));
+    }
+    this.emit();
+  }
+
+  dispose(): void {
+    this.closeWorkers();
+    if (this.slot?.status === "running" || this.slot?.status === "verifying") {
+      this.slot.status = "failed";
+      this.slot.failure = "Corrida detenida por el usuario";
+      this.record("run_disposed", { detail: this.slot.failure });
+    }
+    this.emit();
+  }
+
+  private handleWorkerCreationFailure(workerId: WorkerId, error: unknown): void {
+    if (!this.ledger || !this.slot || this.slot.status !== "running") return;
+    this.record("worker_creation_failed", { workerId, detail: String(error) });
+    const action = retireWorker(this.ledger, workerId);
+    if (action === "fail") this.failRun("No se pudo crear un Worker disponible");
+  }
+
+  private handleWorkerLoss(
+    workerId: WorkerId,
+    reason: "terminate" | "error" | "messageerror",
+  ): void {
+    if (!this.ledger || !this.slot || this.slot.status !== "running") return;
+    this.channels.delete(workerId);
+    this.workers.delete(workerId);
+    this.record("worker_lost", { workerId, detail: reason });
+    const action = retireWorker(this.ledger, workerId);
+    if (action === "fail") {
+      this.failRun("Recuperación agotada: " + reason);
+    } else if (action === "verify") {
+      this.verifyComplete();
+    } else {
+      this.dispatchAvailable();
+    }
+    this.emit();
+  }
+
+  private handleMessage(channelWorkerId: WorkerId, data: unknown): void {
+    if (!this.ledger || !this.slot || this.slot.status !== "running") return;
+    let assignment: Assignment;
+    try {
+      assignment = readAssignment(data);
+    } catch (error) {
+      this.failRun("Protocolo: identidad inválida desde Worker " + channelWorkerId + " · " + String(error));
+      return;
+    }
+
+    if (assignment.workerId !== channelWorkerId) {
+      this.failRun("Protocolo: el Worker físico no coincide con workerId");
+      return;
+    }
+    if (assignment.runId !== this.slot.runId) {
+      this.record("stale_message_rejected", {
+        workerId: channelWorkerId, chunkId: assignment.chunkId,
+        attemptToken: assignment.attemptToken, detail: "runId obsoleto",
+      });
+      this.emit();
+      return;
+    }
+
+    const chunk = this.ledger.chunks.get(assignment.chunkId);
+    if (!chunk || chunk.status !== "assigned" ||
+        !assignmentMatches(chunk.assignment, assignment)) {
+      this.record("stale_message_rejected", {
+        workerId: channelWorkerId, chunkId: assignment.chunkId,
+        attemptToken: assignment.attemptToken, detail: "asignación obsoleta o ya confirmada",
+      });
+      this.emit();
+      return;
+    }
+
+    if (!isObject(data) || typeof data.type !== "string") {
+      this.failRun("Protocolo: mensaje sin tipo");
+      return;
+    }
+
+    if (data.type === "CHECKPOINT") {
+      if (!hasExactKeys(data, [
+        "runId", "workerId", "chunkId", "attemptToken", "type", "processed",
+      ]) || data.processed !== 1) {
+        this.failRun("Protocolo: CHECKPOINT inválido");
+        return;
+      }
+      try {
+        const next = advancePhase(chunk, "CHECKPOINT");
+        if (next.phase === chunk.phase && next.checkpointConsumed === chunk.checkpointConsumed) return;
+        this.ledger.chunks.set(assignment.chunkId, { ...chunk, ...next });
+        this.record("checkpoint_reached", {
+          workerId: channelWorkerId, chunkId: assignment.chunkId,
+          attemptToken: assignment.attemptToken, detail: "1 registro procesado",
+        });
+        this.emit();
+      } catch (error) {
+        this.failRun(String(error));
+      }
+      return;
+    }
+
+    if (data.type === "ERROR") {
+      if (!hasExactKeys(data, [
+        "runId", "workerId", "chunkId", "attemptToken", "type", "detail",
+      ]) || typeof data.detail !== "string") {
+        this.failRun("Protocolo: ERROR inválido");
+        return;
+      }
+      this.record("worker_reported_error", {
+        workerId: channelWorkerId, chunkId: assignment.chunkId,
+        attemptToken: assignment.attemptToken, detail: data.detail,
+      });
+      this.channels.get(channelWorkerId)?.terminate();
+      return;
+    }
+
+    if (data.type !== "RESULT" || !hasExactKeys(data, [
+      "runId", "workerId", "chunkId", "attemptToken", "type", "result",
+    ])) {
+      this.failRun("Protocolo: tipo o propiedades de mensaje desconocidos");
+      return;
+    }
+
+    try {
+      if (!isObject(data.result) || !hasExactKeys(data.result, ["records", "aggregates"]) ||
+          !Array.isArray(data.result.records) || !isObject(data.result.aggregates)) {
+        throw new TypeError("RESULT con payload inválido");
+      }
+      const records = data.result.records as SeismicEvent[];
+      const aggregates = data.result.aggregates as Aggregates;
+      const originals = this.chunkRecords.get(assignment.chunkId);
+      if (!originals) throw new Error("No existe el lote original");
+      assertReturnedRecords(new Map(originals.map(row => [row.id, row])), records);
+
+      const recomputed = aggregateEvents(records);
+      if (!sameJson(recomputed, aggregates)) {
+        throw new Error("Agregados del Worker no coinciden con sus registros");
+      }
+      advancePhase(chunk, "RESULT");
+      const result = { records, aggregates };
+      this.ledger.chunks.set(assignment.chunkId, {
+        status: "committed",
+        assignment: chunk.assignment,
+        result,
+      });
+      this.ledger.workers[channelWorkerId] = "idle";
+      this.record("chunk_committed", {
+        workerId: channelWorkerId, chunkId: assignment.chunkId,
+        attemptToken: assignment.attemptToken,
+        detail: records.length + " registros confirmados",
+      });
+      if ([...this.ledger.chunks.values()].every(state => state.status === "committed")) {
+        this.verifyComplete();
+      } else {
+        this.dispatchAvailable();
+      }
+      this.emit();
+    } catch (error) {
+      this.failRun("Integridad o protocolo: " + String(error));
+    }
+  }
+
+  private dispatchAvailable(): void {
+    if (!this.ledger || !this.slot || this.slot.status !== "running") return;
+
+    for (const workerId of WORKER_IDS) {
+      if (this.ledger.workers[workerId] !== "idle") continue;
+      const queued = [...this.ledger.chunks.entries()].find(([, state]) => state.status === "queued");
+      if (!queued) continue;
+      const [chunkId, state] = queued;
+      if (state.status !== "queued") continue;
+      const attemptToken = state.lastToken + 1;
+      if (!Number.isSafeInteger(attemptToken) || attemptToken > 2) {
+        this.ledger.chunks.set(chunkId, {
+          status: "failed", lastToken: state.lastToken, reason: "Intentos agotados",
+        });
+        this.failRun("Intentos agotados para el lote " + chunkId);
+        return;
+      }
+
+      const assignment: Assignment = {
+        runId: this.slot.runId,
+        workerId,
+        chunkId,
+        attemptToken,
+      };
+      const pauseAfterFirst = this.options.pauseOn?.workerId === workerId &&
+        this.options.pauseOn.chunkId === chunkId && attemptToken === 1;
+      this.ledger.chunks.set(chunkId, {
+        status: "assigned",
+        assignment,
+        ...initialPhase(pauseAfterFirst),
+      });
+      this.ledger.workers[workerId] = "busy";
+      this.record("chunk_assigned", {
+        workerId, chunkId, attemptToken,
+        detail: pauseAfterFirst ? "checkpoint de demostración solicitado" : undefined,
+      });
+
+      try {
+        this.workers.get(workerId)?.postMessage({
+          ...assignment,
+          type: "ASSIGN",
+          events: this.chunkRecords.get(chunkId) ?? [],
+          pauseAfterFirst,
+        });
+      } catch (error) {
+        this.record("assignment_send_failed", {
+          workerId, chunkId, attemptToken, detail: String(error),
+        });
+        this.channels.get(workerId)?.terminate();
+        return;
+      }
+    }
+
+    if ([...this.ledger.chunks.values()].every(state => state.status === "committed")) {
+      this.verifyComplete();
+    }
+    this.emit();
+  }
+
+  private verifyComplete(): void {
+    if (!this.ledger || !this.slot || this.slot.status !== "running") return;
+    if (![...this.ledger.chunks.values()].every(state => state.status === "committed")) return;
+    const ledger = this.ledger;
+    const expected = this.expectedReference;
+    if (!expected) {
+      this.failRun("No se cargó la referencia científica");
+      return;
+    }
+
+    this.record("verification_started", { detail: "Cobertura, agregados, estadísticas y hashes" });
+    void verifyCommittedRun(
+      () => this.slot as RunSlot,
+      () => this.closeWorkers(),
+      async () => {
+        const committed = [...ledger.chunks.entries()]
+          .sort(([left], [right]) => left - right)
+          .map(([, state]) => {
+            if (state.status !== "committed") throw new Error("Lote sin confirmar durante Reduce");
+            return state.result;
+          });
+        const records = committed.flatMap(result => [...result.records]);
+        const partials = committed.map(result => result.aggregates);
+        const combined = combineAggregates(partials);
+        const fromRecords = aggregateEvents(records);
+        if (!sameJson(combined, fromRecords)) {
+          throw new Error("La combinación de parciales no coincide con los registros consolidados");
+        }
+
+        const verification = await verifyReference(records, expected);
+        if (!verification.verified) {
+          const first = verification.differences[0];
+          throw new Error(
+            "Referencia divergente en " + first.path +
+            " · esperado=" + JSON.stringify(first.expected) +
+            " · obtenido=" + JSON.stringify(first.actual),
+          );
+        }
+        const independent = await buildReference(records);
+        if (!sameJson(independent, verification.actual)) {
+          throw new Error("Las dos rutas de referencia no coinciden");
+        }
+        this.finalResult = verification.actual;
+      },
+    ).then(() => {
+      if (this.slot?.status === "verified") {
+        this.record("run_verified", { detail: "La salida coincide con la referencia Python" });
+      } else {
+        this.record("run_failed", { detail: this.slot?.failure ?? "Verificación fallida" });
+      }
+      this.emit();
+    });
+  }
+
+  private failRun(reason: string): void {
+    if (!this.slot || this.slot.status === "verified" || this.slot.status === "failed") return;
+    this.slot.status = "failed";
+    this.slot.failure = reason;
+    this.record("run_failed", { detail: reason });
+    this.closeWorkers();
+    this.emit();
+  }
+
+  private closeWorkers(): void {
+    for (const channel of this.channels.values()) channel.close();
+    this.channels.clear();
+    this.workers.clear();
+    if (this.ledger) {
+      this.ledger.workers.A = "terminated";
+      this.ledger.workers.B = "terminated";
+    }
+  }
+
+  private record(
+    type: string,
+    fields: Omit<CoordinatorEvent, "sequence" | "atUtc" | "type"> = {},
+  ): void {
+    this.sequence++;
+    this.history.push({
+      sequence: this.sequence,
+      atUtc: new Date().toISOString(),
+      type,
+      ...fields,
+    });
+  }
+
+  private emit(): void {
+    const snapshot = this.getSnapshot();
+    if (snapshot) this.onUpdate(snapshot);
+  }
+}
