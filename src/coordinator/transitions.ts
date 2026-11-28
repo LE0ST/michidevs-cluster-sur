@@ -51,24 +51,32 @@ export interface RunSlot extends RunIdentity {
   failure?: string;
 }
 
-export async function verifyCommittedRun(
-  current: () => RunSlot,
+type VerificationOutcome<Result> =
+  | { readonly status: "verified"; readonly result: Result }
+  | { readonly status: "failed"; readonly failure: string };
+
+export async function verifyCommittedRun<Result>(
+  current: () => RunSlot | null,
   closeWorkers: () => void,
-  verify: () => Promise<void>,
+  verify: () => Promise<Result>,
+  publish: (run: RunSlot, outcome: VerificationOutcome<Result>) => void = (run, outcome) => {
+    // La API de tres argumentos solo publica el estado y el motivo de fallo.
+    if (outcome.status === "failed") run.failure = outcome.failure;
+    run.status = outcome.status;
+  },
 ): Promise<void> {
   const run = current();
-  if (run.status !== "running") return;
+  if (run?.status !== "running") return;
   const { runId, generation } = run;
   run.status = "verifying";
   closeWorkers();
-  let failure: string | undefined;
+  let outcome: VerificationOutcome<Result>;
   try {
-    await verify();
+    outcome = { status: "verified", result: await verify() };
   } catch (error) {
-    failure = String(error);
+    outcome = { status: "failed", failure: String(error) };
   }
   const active = current();
-  if (active.runId !== runId || active.generation !== generation || active.status !== "verifying") return;
-  if (failure !== undefined) active.failure = failure;
-  active.status = failure === undefined ? "verified" : "failed";
+  if (!active || active.runId !== runId || active.generation !== generation || active.status !== "verifying") return;
+  publish(active, outcome);
 }

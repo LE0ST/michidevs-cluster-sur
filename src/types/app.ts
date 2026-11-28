@@ -1,7 +1,7 @@
 import type { Aggregates, DepthBin, MagnitudeBin, ReferenceV1, SeismicEvent } from "../domain/catalog";
 import type { ChunkState, RunState, WorkerState } from "../coordinator/state";
 import type { FileDigest } from "../data/resource";
-import type { WorkerId } from "../workers/protocol";
+import type { WorkerId, WorkerProbePhase } from "../workers/protocol";
 
 export type {
   Aggregates,
@@ -14,6 +14,7 @@ export type {
   WorkerState,
   FileDigest,
   WorkerId,
+  WorkerProbePhase,
 };
 
 export type AppView = "observatorio" | "comprender" | "laboratorio";
@@ -117,7 +118,11 @@ export type AuditEventKind =
   | "STALE_DISCARDED"
   | "VERIFY_START"
   | "VERIFY_RESULT"
-  | "RUN_FAILED";
+  | "RUN_FAILED"
+  | "probe_sent"
+  | "probe_answered"
+  | "probe_rejected"
+  | "probe_send_failed";
 
 export interface AuditLogEntry {
   readonly seq: number;
@@ -127,7 +132,22 @@ export interface AuditLogEntry {
   readonly workerId?: WorkerId;
   readonly chunkId?: number;
   readonly attemptToken?: number;
+  readonly probeId?: number;
+  readonly reportedPhase?: WorkerProbePhase;
   readonly message: string;
+}
+
+export type WorkerProbeStatus = "idle" | "pending" | "answered" | "send_failed";
+
+export interface WorkerProbeSnapshot {
+  readonly status: WorkerProbeStatus;
+  readonly pendingProbeId: number | null;
+  readonly lastProbeId: number | null;
+  readonly lastAnsweredProbeId: number | null;
+  readonly lastReportedPhase: WorkerProbePhase | null;
+  readonly lastAnsweredAtUtc: string | null;
+  readonly lastError: string | null;
+  readonly rejectedCount: number;
 }
 
 export interface WorkerRuntimeStats {
@@ -140,6 +160,7 @@ export interface WorkerRuntimeStats {
   readonly processedRecords: number;
   readonly activeTimeMs: number;
   readonly errors: number;
+  readonly probe: WorkerProbeSnapshot;
 }
 
 export interface ChunkSnapshot {
@@ -185,6 +206,7 @@ export interface CoordinatorAdapter {
   getSnapshot(): LabRunSnapshot;
   subscribe(listener: (snapshot: LabRunSnapshot) => void): () => void;
   start(config: LabRunConfig): void;
+  requestWorkerProbe(workerId: WorkerId): number | null;
   resumePausedWorker(workerId: WorkerId): void;
   terminateWorker(workerId: WorkerId): void;
   reset(): void;

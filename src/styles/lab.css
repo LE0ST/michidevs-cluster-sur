@@ -297,6 +297,54 @@
   color: var(--ink-secondary);
 }
 
+.worker-probe-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  padding-top: 0.65rem;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.worker-probe-btn {
+  font-size: 0.78rem;
+  padding: 0.36rem 0.68rem;
+  white-space: nowrap;
+}
+
+.worker-probe-status {
+  flex: 1 1 220px;
+  font-size: 0.76rem;
+  line-height: 1.35;
+  color: var(--ink-secondary);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 0.38rem 0.55rem;
+}
+
+.worker-probe-status.probe-pending {
+  color: var(--accent-primary);
+  background: var(--accent-primary-soft);
+  border-color: #9dcad1;
+}
+
+.worker-probe-status.probe-answered {
+  color: var(--status-ok);
+  background: var(--status-ok-bg);
+  border-color: #9ed7be;
+}
+
+.worker-probe-status.probe-historical {
+  border-style: dashed;
+}
+
+.worker-probe-status.probe-send_failed {
+  color: var(--status-warn);
+  background: var(--status-warn-bg);
+  border-color: #e6b86a;
+}
+
 .queue-legend {
   display: flex;
   flex-wrap: wrap;
@@ -445,8 +493,14 @@
   font-size: 0.88rem;
 }
 
+.audit-table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
 .audit-table {
   width: 100%;
+  min-width: 25rem;
   border-collapse: collapse;
   font-size: 0.8rem;
 }
@@ -597,14 +651,26 @@
 }
 
 .log-chunk_commit .log-kind,
-.log-verify_result .log-kind {
+.log-verify_result .log-kind,
+.log-probe_answered .log-kind {
   color: #6ce0ae;
 }
 
+.log-probe_sent .log-kind {
+  color: #9ad1ff;
+}
+
+.log-probe_rejected .log-kind,
+.log-probe_send_failed .log-kind {
+  color: #f6c36b;
+}
+
 @media (max-width: 960px) {
-  .workers-grid,
-  .audit-tables-grid {
+  .workers-grid {
     grid-template-columns: 1fr;
+  }
+  .audit-tables-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
   .log-line {
     grid-template-columns: 62px 1fr;

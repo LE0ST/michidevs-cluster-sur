@@ -4,6 +4,7 @@ import type {
   ChunkResult,
   CoordinatorToWorker,
   WorkerId,
+  WorkerProbePhase,
   WorkerToCoordinator,
 } from "../workers/protocol";
 import type { ChunkState, RunState, WorkerState } from "./state";
@@ -15,11 +16,12 @@ import type {
   LabRunConfig,
   LabRunSnapshot,
   VerificationReport,
+  WorkerProbeSnapshot,
   WorkerRuntimeStats,
 } from "../types/app";
 import { advancePhase, initialPhase, retireWorker, verifyCommittedRun, type Ledger, type RunSlot } from "./transitions";
 import { bindChannel } from "../workers/channel";
-import { readAssignment } from "../workers/envelope";
+import { hasPongPayload, isProbeId, readAssignment, sameAssignment } from "../workers/envelope";
 import { assertReturnedRecords } from "../domain/returned-records";
 import { validateAggregates } from "../domain/validators";
 import {
@@ -42,12 +44,52 @@ interface ChunkMeta {
   reassigned: boolean;
 }
 
-export type WorkerFactory = (workerId: WorkerId) => Worker;
+interface PendingProbe {
+  readonly probeId: number;
+  readonly assignment: Assignment;
+  readonly runId: string;
+  readonly generation: number;
+  readonly worker: Worker;
+  readonly channel: ReturnType<typeof bindChannel>;
+}
 
-export function createBrowserSeismicWorker(): Worker {
+interface MutableWorkerProbe {
+  status: WorkerProbeSnapshot["status"];
+  pendingProbeId: number | null;
+  lastProbeId: number | null;
+  lastAnsweredProbeId: number | null;
+  lastReportedPhase: WorkerProbePhase | null;
+  lastAnsweredAtUtc: string | null;
+  lastError: string | null;
+  rejectedCount: number;
+}
+
+export type WorkerFactory = (workerId: WorkerId, runId?: string) => Worker;
+
+export function createBrowserSeismicWorker(workerId?: WorkerId, runId?: string): Worker {
+  const name = workerId && runId ? `${runId}/${workerId}` : workerId;
+  if (name) {
+    return new Worker(new URL("../workers/seismic.worker.ts", import.meta.url), {
+      type: "module",
+      name,
+    });
+  }
   return new Worker(new URL("../workers/seismic.worker.ts", import.meta.url), {
     type: "module",
   });
+}
+
+function createMutableWorkerProbe(): MutableWorkerProbe {
+  return {
+    status: "idle",
+    pendingProbeId: null,
+    lastProbeId: null,
+    lastAnsweredProbeId: null,
+    lastReportedPhase: null,
+    lastAnsweredAtUtc: null,
+    lastError: null,
+    rejectedCount: 0,
+  };
 }
 
 function createIdleWorkerStats(id: WorkerId): WorkerRuntimeStats {
@@ -61,6 +103,7 @@ function createIdleWorkerStats(id: WorkerId): WorkerRuntimeStats {
     processedRecords: 0,
     activeTimeMs: 0,
     errors: 0,
+    probe: createMutableWorkerProbe(),
   };
 }
 
@@ -89,6 +132,10 @@ function createInitialSnapshot(): LabRunSnapshot {
     failureReason: null,
     logs: [],
   };
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function aggregatesMatch(a: ReturnType<typeof computeAggregates>, b: ReturnType<typeof computeAggregates>): boolean {
@@ -129,6 +176,13 @@ export function createCoordinatorAdapter(
   const bindings: Record<WorkerId, BoundWorker | null> = { A: null, B: null };
   const autoResumeTimers: Record<WorkerId, ReturnType<typeof setTimeout> | null> = { A: null, B: null };
   const activeStartMs: Record<WorkerId, number | null> = { A: null, B: null };
+  const pendingProbes = new Map<WorkerId, PendingProbe>();
+
+  let workerProbes: Record<WorkerId, MutableWorkerProbe> = {
+    A: createMutableWorkerProbe(),
+    B: createMutableWorkerProbe(),
+  };
+  let probeSequence = 0;
 
   let workerMetrics: Record<WorkerId, {
     assignedChunks: number;
@@ -158,7 +212,13 @@ export function createCoordinatorAdapter(
   function addLog(
     kind: AuditEventKind,
     message: string,
-    extra?: { workerId?: WorkerId; chunkId?: number; attemptToken?: number },
+    extra?: {
+      workerId?: WorkerId;
+      chunkId?: number;
+      attemptToken?: number;
+      probeId?: number;
+      reportedPhase?: WorkerProbePhase;
+    },
   ): void {
     const entry: AuditLogEntry = {
       seq: logs.length + 1,
@@ -169,6 +229,15 @@ export function createCoordinatorAdapter(
       message,
     };
     logs = [...logs, entry];
+  }
+
+  function invalidatePendingProbe(workerId: WorkerId): void {
+    pendingProbes.delete(workerId);
+    const probe = workerProbes[workerId];
+    if (probe.status === "pending") {
+      probe.status = probe.lastAnsweredProbeId !== null ? "answered" : "idle";
+      probe.pendingProbeId = null;
+    }
   }
 
   function clearTimer(workerId: WorkerId): void {
@@ -182,6 +251,7 @@ export function createCoordinatorAdapter(
   function closeAllWorkers(): void {
     for (const id of ["A", "B"] as const) {
       clearTimer(id);
+      invalidatePendingProbe(id);
       const bound = bindings[id];
       if (bound) {
         bindings[id] = null;
@@ -225,6 +295,7 @@ export function createCoordinatorAdapter(
         processedRecords: metrics.processedRecords,
         activeTimeMs: metrics.activeTimeMs,
         errors: metrics.errors,
+        probe: { ...workerProbes[id] },
       };
     };
 
@@ -268,8 +339,25 @@ export function createCoordinatorAdapter(
 
   function emit(): void {
     cachedSnapshot = buildSnapshot();
-    for (const listener of listeners) {
-      listener(cachedSnapshot);
+    const snapshot = cachedSnapshot;
+    // Aislar fallos de suscriptores para no interrumpir verifying ni a otros oyentes (H-03).
+    const report = (error: unknown) => {
+      console.error("Error en suscriptor del coordinador", {
+        runId: snapshot.runId,
+        generation: snapshot.generation,
+        status: snapshot.status,
+        error,
+      });
+    };
+    for (const listener of [...listeners]) {
+      // Una acción reentrante ya publicó otro snapshot a los suscriptores.
+      if (cachedSnapshot !== snapshot) break;
+      if (!listeners.has(listener)) continue;
+      try {
+        void Promise.resolve(listener(snapshot)).catch(report);
+      } catch (error) {
+        report(error);
+      }
     }
   }
 
@@ -283,19 +371,27 @@ export function createCoordinatorAdapter(
     emit();
   }
 
-  function postToWorker(workerId: WorkerId, message: CoordinatorToWorker): void {
+  function postToWorker(workerId: WorkerId, message: CoordinatorToWorker): boolean {
+    const run = runSlot;
     const bound = bindings[workerId];
-    if (!bound) return;
+    if (!bound || !bound.channel.isActiveFor(bound.worker)) {
+      handleWorkerLoss(workerId, run.runId, run.generation, "error");
+      return false;
+    }
     try {
       bound.worker.postMessage(message);
+      return runSlot === run && run.status === "running" && bindings[workerId] === bound;
     } catch (error) {
+      if (runSlot !== run || run.status !== "running" || bindings[workerId] !== bound) return false;
       addLog("WORKER_ERROR", `Error de envío hacia Worker ${workerId}: ${String(error)}`, {
         workerId,
         chunkId: message.chunkId,
         attemptToken: message.attemptToken,
       });
       workerMetrics[workerId].errors += 1;
+      // terminate publica por handleWorkerLoss, incluso si el reintento también falla.
       bound.channel.terminate();
+      return false;
     }
   }
 
@@ -325,6 +421,12 @@ export function createCoordinatorAdapter(
 
       const meta = chunkMeta.get(chunkId)!;
       const attemptToken = currentState.lastToken + 1;
+      if (!Number.isSafeInteger(attemptToken) || attemptToken < 1 || attemptToken > 2) {
+        const reason = `Token de intento inválido para el lote #${chunkId}: ${String(attemptToken)}`;
+        ledger.chunks.set(chunkId, { status: "failed", lastToken: currentState.lastToken, reason });
+        failRun(reason);
+        return;
+      }
       const shouldManualPause =
         workerId === "B" && activeConfig.pauseWorkerBFirstChunk && !manualPauseTriggeredForB;
       const pauseAfterFirst = shouldManualPause || activeConfig.demoDelayMs > 0;
@@ -360,12 +462,12 @@ export function createCoordinatorAdapter(
         { workerId, chunkId, attemptToken },
       );
 
-      postToWorker(workerId, {
+      if (!postToWorker(workerId, {
         ...assignment,
         type: "ASSIGN",
         events: meta.events,
         pauseAfterFirst,
-      });
+      })) return;
     }
     emit();
   }
@@ -373,20 +475,21 @@ export function createCoordinatorAdapter(
   function triggerVerification(): void {
     if (runSlot.status !== "running" || !activeConfig) return;
     const config = activeConfig;
-    const expectedRunId = runSlot.runId;
-    const expectedGen = runSlot.generation;
+    const resultLedger = ledger;
+    const resultOrder = chunkOrder;
+    const resultIds = plannedIds;
+    let report: VerificationReport | undefined;
 
     void verifyCommittedRun(
       () => runSlot,
       () => {
         addLog("VERIFY_START", "Todos los lotes confirmados. Cerrando workers e iniciando verificación criptográfica.");
         closeAllWorkers();
-        emit();
       },
       async () => {
         const committedResults: ChunkResult[] = [];
-        for (const chunkId of chunkOrder) {
-          const st = ledger.chunks.get(chunkId);
+        for (const chunkId of resultOrder) {
+          const st = resultLedger.chunks.get(chunkId);
           if (!st || st.status !== "committed") {
             throw new Error(`Lote #${chunkId} no confirmado al iniciar verificación`);
           }
@@ -400,31 +503,13 @@ export function createCoordinatorAdapter(
           ? config.pythonReference
           : await buildClientReference(config.selection.events);
 
-        const report = await verifyRunOutput({
-          plannedIds,
+        report = await verifyRunOutput({
+          plannedIds: resultIds,
           returnedRecords,
           mergedAggregates,
           expectedReference: expectedRef,
           referenceSource: config.selection.isFullSnapshot ? "python-snapshot" : "sequential-subset",
         });
-
-        // Verificar que la corrida siga vigente antes de escribir resultado.
-        if (runSlot.runId !== expectedRunId || runSlot.generation !== expectedGen || runSlot.status !== "verifying") {
-          return;
-        }
-
-        verification = report;
-        finishedAtUtc = new Date().toISOString();
-        if (failurePerfMs !== null && recoveryTimeMs === null) {
-          recoveryTimeMs = Math.max(1, Math.round(performance.now() - failurePerfMs));
-        }
-
-        addLog(
-          "VERIFY_RESULT",
-          report.status === "verified"
-            ? `Verificación EXITOSA (${report.referenceSource}): ${report.returnedTotal}/${report.expectedTotal} registros, 0 perdidos, 0 duplicados, SHA-256 coincidente.`
-            : `Verificación con estado ${report.status.toUpperCase()}: ${report.mismatches.length} discrepancia(s).`,
-        );
 
         if (report.status === "unverified") {
           const detail = report.mismatches
@@ -437,14 +522,26 @@ export function createCoordinatorAdapter(
           throw new Error("Verificación parcial: SHA-256 no disponible en este contexto del navegador");
         }
       },
-    ).then(() => {
-      if (runSlot.runId === expectedRunId && runSlot.generation === expectedGen) {
-        if (finishedAtUtc === null) {
-          finishedAtUtc = new Date().toISOString();
+      (run, outcome) => {
+        run.status = outcome.status;
+        if (outcome.status === "failed") run.failure = outcome.failure;
+        finishedAtUtc = new Date().toISOString();
+        if (report) {
+          verification = report;
+          if (failurePerfMs !== null && recoveryTimeMs === null) {
+            recoveryTimeMs = Math.max(1, Math.round(performance.now() - failurePerfMs));
+          }
+          addLog(
+            "VERIFY_RESULT",
+            report.status === "verified"
+              ? `Verificación EXITOSA (${report.referenceSource}): ${report.returnedTotal}/${report.expectedTotal} registros, 0 perdidos, 0 duplicados, SHA-256 coincidente.`
+              : `Verificación con estado ${report.status.toUpperCase()}: ${report.mismatches.length} discrepancia(s).`,
+          );
         }
         emit();
-      }
-    });
+      },
+    );
+    emit();
   }
 
   function handleWorkerLoss(
@@ -458,6 +555,7 @@ export function createCoordinatorAdapter(
     }
 
     clearTimer(workerId);
+    invalidatePendingProbe(workerId);
     bindings[workerId] = null;
     if (manualPausedWorker === workerId) {
       manualPausedWorker = null;
@@ -525,18 +623,114 @@ export function createCoordinatorAdapter(
     dispatchAvailable();
   }
 
+  function handlePong(
+    physicalWorkerId: WorkerId,
+    physicalWorker: Worker,
+    physicalChannel: ReturnType<typeof bindChannel>,
+    data: Record<string, unknown>,
+  ): void {
+    const probeId = isProbeId(data.probeId) ? data.probeId : undefined;
+    let identity: Assignment | undefined;
+    try {
+      identity = readAssignment(data);
+    } catch {
+      identity = undefined;
+    }
+
+    const reject = (detail: string) => {
+      workerProbes[physicalWorkerId].rejectedCount += 1;
+      addLog("probe_rejected", `${detail} (Worker ${physicalWorkerId}).`, {
+        workerId: physicalWorkerId,
+        chunkId: identity?.chunkId,
+        attemptToken: identity?.attemptToken,
+        probeId,
+      });
+      emit();
+    };
+
+    if (!identity || !hasPongPayload(data)) {
+      reject("PONG diagnóstico con esquema o identidad inválidos");
+      return;
+    }
+
+    const bound = bindings[physicalWorkerId];
+    if (
+      !bound ||
+      bound.worker !== physicalWorker ||
+      bound.channel !== physicalChannel ||
+      !physicalChannel.isActiveFor(physicalWorker)
+    ) {
+      reject("PONG diagnóstico recibido fuera del canal físico vigente");
+      return;
+    }
+
+    if (identity.workerId !== physicalWorkerId || identity.runId !== runSlot.runId) {
+      reject("PONG diagnóstico con corrida o workerId incompatible");
+      return;
+    }
+
+    const chunk = ledger.chunks.get(identity.chunkId);
+    if (
+      !chunk ||
+      chunk.status !== "assigned" ||
+      chunk.assignment.workerId !== physicalWorkerId ||
+      chunk.assignment.attemptToken !== identity.attemptToken
+    ) {
+      reject("PONG diagnóstico para una asignación inactiva o ya confirmada");
+      return;
+    }
+
+    const pending = pendingProbes.get(physicalWorkerId);
+    if (
+      !pending ||
+      pending.probeId !== data.probeId ||
+      pending.runId !== runSlot.runId ||
+      pending.generation !== runSlot.generation ||
+      pending.worker !== physicalWorker ||
+      pending.channel !== physicalChannel ||
+      !sameAssignment(pending.assignment, identity)
+    ) {
+      reject("PONG diagnóstico inesperado, duplicado u obsoleto");
+      return;
+    }
+
+    const { probeId: answerId, phase } = data;
+    pendingProbes.delete(physicalWorkerId);
+    const probe = workerProbes[physicalWorkerId];
+    probe.status = "answered";
+    probe.pendingProbeId = null;
+    probe.lastAnsweredProbeId = answerId;
+    probe.lastReportedPhase = phase;
+    probe.lastAnsweredAtUtc = new Date().toISOString();
+    probe.lastError = null;
+
+    addLog(
+      "probe_answered",
+      `Worker ${physicalWorkerId} respondió PONG #${answerId} (fase: ${phase === "paused" ? "en pausa" : "procesando"}) en lote #${identity.chunkId} (token #${identity.attemptToken}).`,
+      {
+        workerId: physicalWorkerId,
+        chunkId: identity.chunkId,
+        attemptToken: identity.attemptToken,
+        probeId: answerId,
+        reportedPhase: phase,
+      },
+    );
+    emit();
+  }
+
   function handleWorkerMessage(
     physicalWorkerId: WorkerId,
     expectedRunId: string,
     expectedGen: number,
+    physicalWorker: Worker,
+    physicalChannel: ReturnType<typeof bindChannel>,
     data: unknown,
   ): void {
     if (runSlot.runId !== expectedRunId || runSlot.generation !== expectedGen || runSlot.status !== "running") {
-      discardedAttemptsCount += 1;
-      addLog("STALE_DISCARDED", `Mensaje descartado de Worker ${physicalWorkerId}: corrida inactiva.`, {
-        workerId: physicalWorkerId,
-      });
-      emit();
+      return;
+    }
+    if (isPlainObject(data) && data.type === "PONG") {
+      handlePong(physicalWorkerId, physicalWorker, physicalChannel, data);
       return;
     }
 
@@ -687,6 +881,7 @@ export function createCoordinatorAdapter(
       }
 
       // Commit síncrono e idempotente en el hilo principal.
+      invalidatePendingProbe(physicalWorkerId);
       const committedResult: ChunkResult = {
         records: msg.result.records,
         aggregates: validatedAggregates,
@@ -758,10 +953,10 @@ export function createCoordinatorAdapter(
       chunkId,
       attemptToken,
     });
-    postToWorker(workerId, {
+    if (!postToWorker(workerId, {
       ...chunk.assignment,
       type: "RESUME",
-    });
+    })) return;
     emit();
   }
 
@@ -823,6 +1018,12 @@ export function createCoordinatorAdapter(
     manualPausedWorker = null;
     verification = null;
     logs = [];
+    probeSequence = 0;
+    pendingProbes.clear();
+    workerProbes = {
+      A: createMutableWorkerProbe(),
+      B: createMutableWorkerProbe(),
+    };
 
     addLog(
       "RUN_START",
@@ -833,16 +1034,127 @@ export function createCoordinatorAdapter(
     const currentGen = runSlot.generation;
 
     for (const id of ["A", "B"] as const) {
-      const worker = workerFactory(id);
-      const channel = bindChannel(
-        worker,
-        (data) => handleWorkerMessage(id, currentRunId, currentGen, data),
-        (reason) => handleWorkerLoss(id, currentRunId, currentGen, reason),
-      );
-      bindings[id] = { worker, channel };
+      let instance: Worker | undefined;
+      try {
+        const worker = workerFactory(id, currentRunId);
+        instance = worker;
+        const channel = bindChannel(
+          worker,
+          (data) => handleWorkerMessage(id, currentRunId, currentGen, worker, channel, data),
+          (reason) => handleWorkerLoss(id, currentRunId, currentGen, reason),
+        );
+        bindings[id] = { worker, channel };
+      } catch (error) {
+        instance?.terminate();
+        ledger.workers[id] = "terminated";
+        workerMetrics[id].errors += 1;
+        addLog("WORKER_ERROR", `No se pudo iniciar Worker ${id}: ${String(error)}`, { workerId: id });
+      }
     }
 
+    if (!bindings.A && !bindings.B) {
+      failRun("No se pudo iniciar ningún Worker");
+      return;
+    }
     dispatchAvailable();
+  }
+
+  function requestWorkerProbe(workerId: WorkerId): number | null {
+    if (runSlot.status !== "running" || ledger.workers[workerId] !== "busy" || pendingProbes.has(workerId)) {
+      return null;
+    }
+
+    let assignedChunk: Assignment | null = null;
+    for (const state of ledger.chunks.values()) {
+      if (state.status === "assigned" && state.assignment.workerId === workerId) {
+        assignedChunk = state.assignment;
+        break;
+      }
+    }
+    if (!assignedChunk) return null;
+
+    const bound = bindings[workerId];
+    const nextProbeId = probeSequence + 1;
+    if (!bound || !bound.channel.isActiveFor(bound.worker) || !isProbeId(nextProbeId)) {
+      const detail = isProbeId(nextProbeId) ? "Canal de consulta no disponible" : "Secuencia de consultas agotada";
+      const probe = workerProbes[workerId];
+      probe.status = "send_failed";
+      probe.pendingProbeId = null;
+      probe.lastError = detail;
+      addLog("probe_send_failed", `No se pudo enviar PING a Worker ${workerId}: ${detail}.`, {
+        workerId,
+        chunkId: assignedChunk.chunkId,
+        attemptToken: assignedChunk.attemptToken,
+      });
+      emit();
+      return null;
+    }
+
+    const pending: PendingProbe = {
+      probeId: nextProbeId,
+      assignment: assignedChunk,
+      runId: runSlot.runId,
+      generation: runSlot.generation,
+      worker: bound.worker,
+      channel: bound.channel,
+    };
+
+    // Registrar consulta pendiente antes de enviar PING al Worker.
+    probeSequence = nextProbeId;
+    pendingProbes.set(workerId, pending);
+    const probe = workerProbes[workerId];
+    probe.status = "pending";
+    probe.pendingProbeId = nextProbeId;
+    probe.lastProbeId = nextProbeId;
+    probe.lastError = null;
+
+    addLog(
+      "probe_sent",
+      `PING #${nextProbeId} enviado a Worker ${workerId} sobre lote #${assignedChunk.chunkId} (token #${assignedChunk.attemptToken}).`,
+      {
+        workerId,
+        chunkId: assignedChunk.chunkId,
+        attemptToken: assignedChunk.attemptToken,
+        probeId: nextProbeId,
+      },
+    );
+
+    try {
+      bound.worker.postMessage({
+        ...assignedChunk,
+        type: "PING",
+        probeId: nextProbeId,
+      });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      if (
+        runSlot.runId === pending.runId &&
+        runSlot.generation === pending.generation &&
+        pendingProbes.get(workerId) === pending
+      ) {
+        pendingProbes.delete(workerId);
+        probe.status = "send_failed";
+        probe.pendingProbeId = null;
+        probe.lastError = detail;
+        addLog("probe_send_failed", `Error al enviar PING #${nextProbeId} a Worker ${workerId}: ${detail}.`, {
+          workerId,
+          chunkId: assignedChunk.chunkId,
+          attemptToken: assignedChunk.attemptToken,
+          probeId: nextProbeId,
+        });
+        emit();
+      }
+      return null;
+    }
+
+    if (
+      runSlot.runId === pending.runId &&
+      runSlot.generation === pending.generation &&
+      pendingProbes.get(workerId) === pending
+    ) {
+      emit();
+    }
+    return nextProbeId;
   }
 
   function resumePausedWorker(workerId: WorkerId): void {
@@ -862,6 +1174,12 @@ export function createCoordinatorAdapter(
   function reset(): void {
     generation += 1;
     closeAllWorkers();
+    probeSequence = 0;
+    pendingProbes.clear();
+    workerProbes = {
+      A: createMutableWorkerProbe(),
+      B: createMutableWorkerProbe(),
+    };
     isIdle = true;
     activeConfig = null;
     runSlot = { runId: "idle", generation, status: "loading" };
@@ -884,6 +1202,7 @@ export function createCoordinatorAdapter(
       };
     },
     start,
+    requestWorkerProbe,
     resumePausedWorker,
     terminateWorker,
     reset,
