@@ -2,9 +2,11 @@ import { useMemo, useState } from "react";
 import type { DepthBin, LoadedCatalogBundle, SeismicEvent } from "../types/app";
 import { classifyDepth, compareAsciiOrdinal } from "../domain/canonical";
 import {
+  buildCatalogCuriosities,
   buildComparisonPresets,
   computeDepthBandBreakdown,
   computeEnergyComparison,
+  describeEnergyAnalogy,
   formatEnergyRatio,
   sampleDepthSchematicEvents,
 } from "../domain/education";
@@ -75,6 +77,7 @@ export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProp
   );
 
   const presets = useMemo(() => buildComparisonPresets(sortedEvents), [sortedEvents]);
+  const curiosities = useMemo(() => buildCatalogCuriosities(bundle.events), [bundle.events]);
 
   const [eventAId, setEventAId] = useState<string>(() => presets[0]?.eventAId ?? sortedEvents[0]?.id ?? "");
   const [eventBId, setEventBId] = useState<string>(() => presets[0]?.eventBId ?? sortedEvents[1]?.id ?? "");
@@ -94,6 +97,8 @@ export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProp
     [eventA, eventB],
   );
 
+  const analogy = useMemo(() => describeEnergyAnalogy(comparison), [comparison]);
+
   const depthBreakdown = useMemo(
     () => computeDepthBandBreakdown(bundle.events),
     [bundle.events],
@@ -104,7 +109,6 @@ export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProp
     [bundle.events],
   );
 
-  // Cálculo de radios proporcionales al área (r = sqrt(ratio)) con cota de visibilidad claramente indicada.
   const maxCircleR = 68;
   const rawSmallR = maxCircleR / Math.sqrt(Math.max(1, comparison.energyRatio));
   const visualClamped = rawSmallR < 4;
@@ -112,7 +116,6 @@ export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProp
   const radiusA = comparison.higher === "B" ? smallCircleR : maxCircleR;
   const radiusB = comparison.higher === "A" ? smallCircleR : maxCircleR;
 
-  // Posición en regla logarítmica 10^0 a 10^6 para lectura exacta de cualquier relación.
   const logRatio = Math.log10(Math.max(1, comparison.energyRatio));
   const logProgressPct = Math.min(100, (logRatio / 6) * 100);
 
@@ -129,9 +132,35 @@ export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProp
         <span className="eyebrow">02 · COMPRENDER LOS FENÓMENOS SÍSMICOS</span>
         <h2 className="obs-title">Cómo leer magnitud, energía, profundidad y resiliencia computacional</h2>
         <p className="panel-subtitle">
-          Explicaciones visuales conectadas directamente con los {bundle.events.length.toLocaleString("es-ES")} registros
-          reales del catálogo auditado USGS ComCat, sin requerir formación previa en geofísica.
+          Explicaciones visuales y comparaciones cotidianas conectadas directamente con los{" "}
+          {bundle.events.length.toLocaleString("es-ES")} registros reales del catálogo auditado USGS ComCat.
         </p>
+      </section>
+
+      {/* Datos curiosos reales del catálogo */}
+      <section className="panel" aria-labelledby="curiosities-heading">
+        <div className="panel-header">
+          <div>
+            <h3 id="curiosities-heading" className="panel-title">
+              El catálogo en perspectiva cotidiana
+            </h3>
+            <p className="panel-subtitle">
+              Tres referencias calculadas directamente a partir de los datos históricos auditados
+            </p>
+          </div>
+          <span className="method-badge">Calculado en vivo · Sin cifras estáticas</span>
+        </div>
+
+        <div className="curiosities-grid">
+          {curiosities.map((item) => (
+            <article key={item.id} className="curiosity-card">
+              <span className="finding-tag">{item.tag}</span>
+              <h4 className="curiosity-headline">{item.headline}</h4>
+              <div className="curiosity-value mono">{item.value}</div>
+              <p className="curiosity-detail">{item.detail}</p>
+            </article>
+          ))}
+        </div>
       </section>
 
       {/* 1. Comparador de magnitudes */}
@@ -212,7 +241,6 @@ export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProp
         </div>
 
         <div className="comparator-result-grid">
-          {/* Métricas y explicación */}
           <div className="energy-metrics-box">
             <div className="energy-kpi-row">
               <div>
@@ -247,13 +275,17 @@ export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProp
                   <span className="mono">
                     M {(comparison.higher === "A" ? eventB : eventA).mag.toFixed(2)}
                   </span>
-                  ). Esto ilustra por qué un aumento aparentemente pequeño en el número de magnitud representa un salto
-                  enorme de energía física.
+                  ).
                 </>
               )}
             </p>
 
-            {/* Regla logarítmica */}
+            {/* Analogía cotidiana (USGS) */}
+            <div className="analogy-callout">
+              <div className="analogy-title">{analogy.headline}</div>
+              <p className="analogy-text">{analogy.spaghettiText}</p>
+            </div>
+
             <div className="log-ruler-block">
               <div className="log-ruler-title">Posición en escala logarítmica de relación energética</div>
               <div className="log-ruler-track" aria-hidden="true">
@@ -270,7 +302,6 @@ export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProp
             </div>
           </div>
 
-          {/* Visualización proporcional de áreas */}
           <div className="energy-visual-box">
             <div className="kpi-label">Comparación visual proporcional por área</div>
             <svg
@@ -313,7 +344,6 @@ export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProp
           </div>
         </div>
 
-        {/* Advertencias científicas obligatorias */}
         <div className="science-caveats" role="note" aria-label="Advertencias científicas sobre magnitud y energía">
           {comparison.differentMagTypes && (
             <div className="magtype-warning">
@@ -344,7 +374,7 @@ export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProp
         </div>
       </section>
 
-      {/* 2. Profundidad sísmica con datos reales */}
+      {/* 2. Profundidad sísmica */}
       <section className="panel" aria-labelledby="depth-heading">
         <div className="panel-header">
           <div>
@@ -359,7 +389,6 @@ export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProp
           <span className="method-badge">Esquema educativo + profundidades reales</span>
         </div>
 
-        {/* Barra de proporción real del catálogo */}
         <div className="depth-ratio-bar-wrap">
           <div className="depth-ratio-bar" role="img" aria-label="Distribución porcentual real por banda de profundidad">
             {depthBreakdown.map((band) => (
@@ -396,7 +425,6 @@ export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProp
         </div>
 
         <div className="depth-interactive-grid">
-          {/* Esquema educativo SVG */}
           <div className="depth-svg-card">
             <div className="depth-svg-caption">
               <strong>Esquema educativo ilustrativo</strong> · Profundidad real (0 a 700 km) de{" "}
@@ -408,7 +436,6 @@ export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProp
               role="img"
               aria-label="Diagrama didáctico de bandas de profundidad superficial, intermedia y profunda con puntos del catálogo"
             >
-              {/* Banda superficial 0-70 km */}
               <rect
                 x="62"
                 y={depthToY(0)}
@@ -419,7 +446,6 @@ export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProp
                 className="depth-band-rect"
                 onClick={() => setActiveDepthBand("shallow")}
               />
-              {/* Banda intermedia 70-300 km */}
               <rect
                 x="62"
                 y={depthToY(70)}
@@ -430,7 +456,6 @@ export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProp
                 className="depth-band-rect"
                 onClick={() => setActiveDepthBand("intermediate")}
               />
-              {/* Banda profunda 300-700 km */}
               <rect
                 x="62"
                 y={depthToY(300)}
@@ -442,7 +467,6 @@ export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProp
                 onClick={() => setActiveDepthBand("deep")}
               />
 
-              {/* Líneas divisorias y ejes */}
               {[0, 70, 300, 700].map((km) => (
                 <g key={km}>
                   <line
@@ -460,7 +484,6 @@ export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProp
                 </g>
               ))}
 
-              {/* Etiquetas de banda */}
               <text x="494" y={depthToY(35) + 4} textAnchor="end" className="svg-band-label" fill="#9a3412">
                 Superficial (&lt;70 km)
               </text>
@@ -471,7 +494,6 @@ export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProp
                 Profunda (≥300 km)
               </text>
 
-              {/* Puntos reales trazados por profundidad */}
               {schematicSample.map((ev) => {
                 const bin = classifyDepth(ev.depthKm);
                 const x = 80 + deterministicX(ev.id) * 320;
@@ -502,7 +524,6 @@ export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProp
             </p>
           </div>
 
-          {/* Ficha didáctica de la banda seleccionada */}
           <div className="depth-detail-card">
             <h4 className="depth-detail-title" style={{ color: activeBandInfo.color }}>
               {activeBandInfo.title}
@@ -546,7 +567,7 @@ export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProp
         </div>
       </section>
 
-      {/* 3. Puente pedagógico hacia la computación distribuida (Vista 3) */}
+      {/* 3. Puente pedagógico hacia el Laboratorio */}
       <section className="panel resilience-bridge" aria-labelledby="resilience-edu-heading">
         <div className="panel-header">
           <div>

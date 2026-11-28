@@ -58,7 +58,6 @@ export default function SeismicMap({
   const [boundariesData, setBoundariesData] = useState<FeatureCollection | null>(null);
   const [platesData, setPlatesData] = useState<FeatureCollection | null>(null);
 
-  // Precargar boundaries.geojson verificado por SHA-256 para garantizar fallback instantáneo.
   useEffect(() => {
     let cancelled = false;
     loadVerifiedGeoJson(manifest, "boundaries.geojson")
@@ -66,14 +65,13 @@ export default function SeismicMap({
         if (!cancelled) setBoundariesData(geo);
       })
       .catch(() => {
-        // Si falla la carga local se mantiene el mapa base estándar sin romper la vista.
+        // Mantiene el mapa base estándar si falla la carga local.
       });
     return () => {
       cancelled = true;
     };
   }, [manifest]);
 
-  // Carga bajo demanda de placas tectónicas (301 KB).
   useEffect(() => {
     if (!showPlates || platesData) return;
     let cancelled = false;
@@ -98,7 +96,6 @@ export default function SeismicMap({
     };
   }, [showPlates, platesData, manifest]);
 
-  // Inicializar mapa Leaflet una sola vez.
   useEffect(() => {
     const el = containerRef.current;
     if (!el || mapRef.current) return;
@@ -115,7 +112,6 @@ export default function SeismicMap({
       worldCopyJump: true,
     });
 
-    // Rectángulo oficial de consulta USGS.
     L.rectangle(
       [
         [manifest.coverage.minLatitude, manifest.coverage.minLongitude],
@@ -165,7 +161,6 @@ export default function SeismicMap({
     };
   }, [manifest]);
 
-  // Alternar entre tiles externos y capa vectorial local boundaries.geojson.
   useEffect(() => {
     const map = mapRef.current;
     const tileLayer = tileLayerRef.current;
@@ -198,7 +193,6 @@ export default function SeismicMap({
     }
   }, [useOfflineBase, boundariesData]);
 
-  // Capa de placas tectónicas toggleable.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -222,15 +216,12 @@ export default function SeismicMap({
     }
   }, [showPlates, platesData]);
 
-  // Renderizado Canvas eficiente de todos los marcadores filtrados.
   useEffect(() => {
     const layerGroup = markersLayerRef.current;
     const renderer = canvasRendererRef.current;
     if (!layerGroup || !renderer) return;
 
     layerGroup.clearLayers();
-
-    // Dibujar primero eventos menores para que los sismos de mayor magnitud queden arriba y seleccionables.
     const ordered = [...events].sort((a, b) => a.mag - b.mag);
 
     for (const ev of ordered) {
@@ -257,7 +248,6 @@ export default function SeismicMap({
     }
   }, [events, colorMode]);
 
-  // Resaltar y enfocar suavemente el sismo seleccionado.
   useEffect(() => {
     const highlightGroup = highlightLayerRef.current;
     const map = mapRef.current;
@@ -326,14 +316,14 @@ export default function SeismicMap({
               setUseOfflineBase((prev) => !prev);
             }}
           >
-            {useOfflineBase ? "Mapa vectorial local activo" : "Modo mapa offline"}
+            {useOfflineBase ? "Volver al mapa online" : "Ver mapa offline (local)"}
           </button>
         </div>
       </div>
 
       {tileAutoFallback && (
         <div className="map-notice" role="status">
-          Los tiles externos no respondieron. Se activó automáticamente el mapa vectorial local verificado por SHA-256 (boundaries.geojson).
+          Los tiles externos no respondieron. Se activó automáticamente el mapa vectorial local verificado por SHA-256 (boundaries.geojson). Puedes pulsar «Volver al mapa online» cuando recuperes conexión.
         </div>
       )}
 
