@@ -1,0 +1,195 @@
+import type { DepthBin, SeismicEvent } from "./catalog";
+import { classifyDepth, compareAsciiOrdinal, exactMeanRounded4 } from "./canonical";
+
+export interface EnergyComparison {
+  readonly eventA: SeismicEvent;
+  readonly eventB: SeismicEvent;
+  readonly higher: "A" | "B" | "equal";
+  readonly deltaM: number;
+  readonly energyRatio: number;
+  readonly differentMagTypes: boolean;
+}
+
+export interface DepthBandStats {
+  readonly bin: DepthBin;
+  readonly label: string;
+  readonly rangeLabel: string;
+  readonly count: number;
+  readonly percentage: number;
+  readonly minDepthKm: number | null;
+  readonly maxDepthKm: number | null;
+  readonly meanDepthKm: number | null;
+  readonly strongestEvent: SeismicEvent | null;
+}
+
+export interface ComparisonPreset {
+  readonly id: string;
+  readonly label: string;
+  readonly eventAId: string;
+  readonly eventBId: string;
+}
+
+export function computeEnergyComparison(eventA: SeismicEvent, eventB: SeismicEvent): EnergyComparison {
+  const diff = eventA.mag - eventB.mag;
+  const deltaM = Math.abs(diff);
+  const energyRatio = Math.pow(10, 1.5 * deltaM);
+  const higher: "A" | "B" | "equal" = diff > 0 ? "A" : diff < 0 ? "B" : "equal";
+
+  return {
+    eventA,
+    eventB,
+    higher,
+    deltaM,
+    energyRatio,
+    differentMagTypes: eventA.magType.toLowerCase() !== eventB.magType.toLowerCase(),
+  };
+}
+
+export function formatEnergyRatio(ratio: number): string {
+  if (!Number.isFinite(ratio)) return "—";
+  if (ratio < 10) return `${ratio.toFixed(2)}×`;
+  if (ratio < 100) return `${ratio.toFixed(1)}×`;
+  return `${Math.round(ratio).toLocaleString("es-ES")}×`;
+}
+
+export function computeDepthBandBreakdown(events: readonly SeismicEvent[]): readonly DepthBandStats[] {
+  const total = events.length;
+  const buckets: Record<DepthBin, SeismicEvent[]> = {
+    shallow: [],
+    intermediate: [],
+    deep: [],
+  };
+
+  for (const ev of events) {
+    buckets[classifyDepth(ev.depthKm)].push(ev);
+  }
+
+  const meta: readonly { bin: DepthBin; label: string; rangeLabel: string }[] = [
+    { bin: "shallow", label: "Superficiales", rangeLabel: "< 70 km" },
+    { bin: "intermediate", label: "Intermedios", rangeLabel: "70 – 300 km" },
+    { bin: "deep", label: "Profundos", rangeLabel: "≥ 300 km" },
+  ];
+
+  return meta.map(({ bin, label, rangeLabel }) => {
+    const list = buckets[bin];
+    if (list.length === 0) {
+      return {
+        bin,
+        label,
+        rangeLabel,
+        count: 0,
+        percentage: 0,
+        minDepthKm: null,
+        maxDepthKm: null,
+        meanDepthKm: null,
+        strongestEvent: null,
+      };
+    }
+
+    let minDepth = Infinity;
+    let maxDepth = -Infinity;
+    let strongest = list[0];
+    const depths: number[] = [];
+
+    for (const ev of list) {
+      if (ev.depthKm < minDepth) minDepth = ev.depthKm;
+      if (ev.depthKm > maxDepth) maxDepth = ev.depthKm;
+      if (ev.mag > strongest.mag || (ev.mag === strongest.mag && compareAsciiOrdinal(ev.timeUtc, strongest.timeUtc) > 0)) {
+        strongest = ev;
+      }
+      depths.push(ev.depthKm);
+    }
+
+    return {
+      bin,
+      label,
+      rangeLabel,
+      count: list.length,
+      percentage: total > 0 ? (list.length / total) * 100 : 0,
+      minDepthKm: minDepth,
+      maxDepthKm: maxDepth,
+      meanDepthKm: exactMeanRounded4(depths),
+      strongestEvent: strongest,
+    };
+  });
+}
+
+export function buildComparisonPresets(events: readonly SeismicEvent[]): readonly ComparisonPreset[] {
+  if (events.length < 2) return [];
+  const byMagDesc = [...events].sort((a, b) => b.mag - a.mag || compareAsciiOrdinal(b.timeUtc, a.timeUtc));
+  const strongest = byMagDesc[0];
+  const weakest = byMagDesc[byMagDesc.length - 1];
+
+  const findClosestTo = (targetMag: number, excludeId: string, preferredMagType?: string): SeismicEvent => {
+    let best = byMagDesc.find((e) => e.id !== excludeId) ?? weakest;
+    let bestScore = Infinity;
+    for (const ev of byMagDesc) {
+      if (ev.id === excludeId) continue;
+      const typePenalty = preferredMagType && ev.magType.toLowerCase() !== preferredMagType.toLowerCase() ? 0.35 : 0;
+      const score = Math.abs(ev.mag - targetMag) + typePenalty;
+      if (score < bestScore) {
+        bestScore = score;
+        best = ev;
+      }
+    }
+    return best;
+  };
+
+  const oneUnitRef = findClosestTo(6.0, strongest.id);
+  const oneUnitLower = findClosestTo(oneUnitRef.mag - 1.0, oneUnitRef.id, oneUnitRef.magType);
+  const twoUnitsLower = findClosestTo(strongest.mag - 2.0, strongest.id, strongest.magType);
+
+  return [
+    {
+      id: "delta-2",
+      label: "Salto ~2 unidades (~1,000×)",
+      eventAId: strongest.id,
+      eventBId: twoUnitsLower.id,
+    },
+    {
+      id: "delta-1",
+      label: "Salto ~1 unidad (~32×)",
+      eventAId: oneUnitRef.id,
+      eventBId: oneUnitLower.id,
+    },
+    {
+      id: "extremes",
+      label: "Extremos del catálogo",
+      eventAId: strongest.id,
+      eventBId: weakest.id,
+    },
+  ];
+}
+
+/** Selecciona una muestra determinista y representativa para el diagrama didáctico de profundidad. */
+export function sampleDepthSchematicEvents(events: readonly SeismicEvent[], maxPoints = 180): readonly SeismicEvent[] {
+  if (events.length <= maxPoints) return events;
+
+  const deep = events.filter((e) => classifyDepth(e.depthKm) === "deep");
+  const intermediate = events.filter((e) => classifyDepth(e.depthKm) === "intermediate");
+  const shallow = events.filter((e) => classifyDepth(e.depthKm) === "shallow");
+
+  const picked = new Map<string, SeismicEvent>();
+  for (const ev of deep) {
+    picked.set(ev.id, ev);
+  }
+
+  const pickStride = (source: readonly SeismicEvent[], quota: number) => {
+    if (source.length === 0 || quota <= 0) return;
+    const sorted = [...source].sort((a, b) => a.depthKm - b.depthKm || compareAsciiOrdinal(a.id, b.id));
+    const step = Math.max(1, sorted.length / quota);
+    for (let i = 0; i < quota && i * step < sorted.length; i++) {
+      const ev = sorted[Math.floor(i * step)];
+      picked.set(ev.id, ev);
+    }
+  };
+
+  const remaining = Math.max(0, maxPoints - picked.size);
+  const interQuota = Math.round(remaining * 0.42);
+  const shallowQuota = Math.max(0, remaining - interQuota);
+
+  pickStride(intermediate, interQuota);
+  pickStride(shallow, shallowQuota);
+
+  return Array.from(picked.values());
+}
