@@ -897,3 +897,91 @@ test("M2.3-B: un fallo parcial de bindChannel desvincula y termina la instancia"
   emitResult(worker("B"), assigned(worker("B")));
   await vi.waitFor(() => expect(coordinator.getSnapshot()).toMatchObject({ status: "verified", result: expected }));
 });
+
+test("M2.3-C: cambiar los registros originales no altera un lote que aún no se envía", async () => {
+  const { coordinator, worker, expected } = lifecycleHarness();
+  const input = events.map(event => ({ ...event }));
+  coordinator.start(input, expected, { chunkSize: 4 });
+
+  input[0].place = "cambio posterior en un lote asignado";
+  input[8].place = "cambio posterior en un lote en cola";
+  expect(assigned(worker("A")).events).toEqual(events.slice(0, 4));
+  emitResult(worker("A"), assigned(worker("A")));
+  const queued = worker("A").messages.at(-1) as Extract<CoordinatorToWorker, { type: "ASSIGN" }>;
+  expect(queued).toMatchObject({ type: "ASSIGN", chunkId: 2, events: events.slice(8) });
+  emitResult(worker("A"), queued);
+  emitResult(worker("B"), assigned(worker("B")));
+  await vi.waitFor(() => expect(coordinator.getSnapshot()).toMatchObject({ status: "verified", result: expected }));
+});
+
+test("M2.3-C: la referencia interna conserva estructuras anidadas tras modificar el original", async () => {
+  const { coordinator, worker, expected } = lifecycleHarness();
+  const input = structuredClone(expected);
+  coordinator.start(events, input);
+  Object.assign(input.integrity, { recordsHash: "0".repeat(64) });
+  Object.assign(input.statistics, { meanDepthKm: 0 });
+  Object.assign(input.monthlyCounts, { "2025-01": 999 });
+  emitResult(worker("A"), assigned(worker("A")));
+  await vi.waitFor(() => expect(coordinator.getSnapshot()).toMatchObject({ status: "verified", result: expected }));
+});
+
+test("M2.3-C: pauseOn mantiene la configuración de un lote todavía en cola", async () => {
+  const { coordinator, worker, expected } = lifecycleHarness(undefined, id => {
+    if (id === "B") throw new Error("B no disponible");
+    return new FakeWorker();
+  });
+  const options = { chunkSize: 5, pauseOn: { workerId: "A" as const, chunkId: 1 } };
+  coordinator.start(events, expected, options);
+  options.pauseOn.chunkId = 0;
+  options.pauseOn = { workerId: "A", chunkId: 0 };
+  const a = worker("A");
+  emitResult(a, assigned(a));
+  const queued = a.messages.at(-1) as Extract<CoordinatorToWorker, { type: "ASSIGN" }>;
+  expect(queued).toMatchObject({ type: "ASSIGN", chunkId: 1, pauseAfterFirst: true });
+  const { runId, workerId, chunkId, attemptToken } = queued;
+  a.send({ runId, workerId, chunkId, attemptToken, type: "CHECKPOINT", processed: 1 });
+  expect(coordinator.getSnapshot()?.chunks[1].phase).toBe("paused");
+  coordinator.resumeWorker("A");
+  emitResult(a, queued);
+  await vi.waitFor(() => expect(coordinator.getSnapshot()).toMatchObject({ status: "verified", result: expected }));
+});
+
+test("M2.3-C: getSnapshot aísla el resultado científico, historial, Workers y lotes", async () => {
+  const { coordinator, worker, expected } = lifecycleHarness();
+  coordinator.start(events, expected);
+  emitResult(worker("A"), assigned(worker("A")));
+  await vi.waitFor(() => expect(coordinator.getSnapshot()?.status).toBe("verified"));
+  const snapshot = coordinator.getSnapshot()!;
+  Object.assign(snapshot.result!.statistics, { meanDepthKm: 0 });
+  Object.assign(snapshot.result!.integrity, { recordsHash: "corrupto" });
+  Object.assign(snapshot.result!.magnitudeCounts, { "8.0+": -1 });
+  Object.assign(snapshot.history[0], { type: "corrupto" });
+  Object.assign(snapshot.chunks[0], { status: "failed" });
+  Object.assign(snapshot.workers, { A: "busy" });
+  expect(coordinator.getSnapshot()).toMatchObject({
+    status: "verified", result: expected,
+    workers: { A: "terminated", B: "terminated" },
+    chunks: [{ status: "committed" }],
+  });
+  expect(coordinator.getSnapshot()?.history[0].type).toBe("run_started");
+});
+
+test("M2.3-C: las mutaciones de onUpdate no cambian la corrida ni snapshots previos", async () => {
+  const received: CoordinatorSnapshot[] = [];
+  const { coordinator, worker, expected } = lifecycleHarness(snapshot => {
+    received.push(snapshot);
+    Object.assign(snapshot.history[0], { detail: "observador", type: "observador" });
+    Object.assign(snapshot.workers, { A: "terminated" });
+    Object.assign(snapshot.chunks[0], { status: "failed" });
+    if (snapshot.result) Object.assign(snapshot.result.integrity, { aggregatesHash: "observador" });
+  });
+  coordinator.start(events, expected);
+  expect(coordinator.getSnapshot()?.chunks[0].status).toBe("assigned");
+  expect(received[0].chunks[0].status).toBe("failed");
+  expect(received[0].chunks[0]).not.toBe(received[1].chunks[0]);
+  expect(received[0].history[0]).not.toBe(received[1].history[0]);
+  emitResult(worker("A"), assigned(worker("A")));
+  await vi.waitFor(() => expect(coordinator.getSnapshot()).toMatchObject({ status: "verified", result: expected }));
+  expect(received.at(-1)?.result?.integrity.aggregatesHash).toBe("observador");
+  expect(coordinator.getSnapshot()?.history[0].type).toBe("run_started");
+});

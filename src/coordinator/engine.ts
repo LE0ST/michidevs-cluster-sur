@@ -136,10 +136,21 @@ function prepareRun(events: readonly SeismicEvent[], expectedReference: Referenc
   const chunks = new Map<number, ChunkState>();
   for (let chunkId = 0; chunkId < chunkCount; chunkId++) {
     const start = chunkId * chunkSize;
-    chunkRecords.set(chunkId, events.slice(start, start + chunkSize));
+    chunkRecords.set(chunkId, events.slice(start, start + chunkSize).map(event => ({ ...event })));
     chunks.set(chunkId, { status: "queued", lastToken: 0 });
   }
-  return { runId, totalEvents, chunkRecords, chunks };
+  return {
+    runId,
+    totalEvents,
+    chunkRecords,
+    chunks,
+    expectedReference: structuredClone(expectedReference),
+    options: {
+      runId,
+      chunkSize,
+      pauseOn: pauseOn === undefined ? undefined : { workerId: pauseOn.workerId, chunkId: pauseOn.chunkId },
+    },
+  };
 }
 
 function sameJson(left: unknown, right: unknown): boolean {
@@ -199,13 +210,14 @@ export class SeismicCoordinator {
     expectedReference: ReferenceV1,
     options: CoordinatorOptions = {},
   ): string {
-    const { runId, totalEvents, chunkRecords, chunks } = prepareRun(events, expectedReference, options);
+    const prepared = prepareRun(events, expectedReference, options);
+    const { runId, totalEvents, chunkRecords, chunks } = prepared;
     this.closeWorkers();
     this.generation++;
     const run: RunSlot = { runId, generation: this.generation, status: "running" };
     this.slot = run;
-    this.expectedReference = expectedReference;
-    this.options = options;
+    this.expectedReference = prepared.expectedReference;
+    this.options = prepared.options;
     this.totalEvents = totalEvents;
     this.finalResult = undefined;
     this.history = [];
@@ -288,8 +300,8 @@ export class SeismicCoordinator {
       totalChunks: this.ledger.chunks.size,
       workers: { ...this.ledger.workers },
       chunks,
-      history: [...this.history],
-      result: this.finalResult,
+      history: this.history.map(event => ({ ...event })),
+      result: this.finalResult === undefined ? undefined : structuredClone(this.finalResult),
       failure: this.slot.failure,
     };
   }
