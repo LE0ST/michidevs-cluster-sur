@@ -29,6 +29,19 @@ export interface ComparisonPreset {
   readonly eventBId: string;
 }
 
+export interface RealWorldAnalogy {
+  readonly headline: string;
+  readonly spaghettiText: string;
+}
+
+export interface CatalogCuriosity {
+  readonly id: string;
+  readonly tag: string;
+  readonly headline: string;
+  readonly value: string;
+  readonly detail: string;
+}
+
 export function computeEnergyComparison(eventA: SeismicEvent, eventB: SeismicEvent): EnergyComparison {
   const diff = eventA.mag - eventB.mag;
   const deltaM = Math.abs(diff);
@@ -50,6 +63,87 @@ export function formatEnergyRatio(ratio: number): string {
   if (ratio < 10) return `${ratio.toFixed(2)}×`;
   if (ratio < 100) return `${ratio.toFixed(1)}×`;
   return `${Math.round(ratio).toLocaleString("es-ES")}×`;
+}
+
+/** Traduce la razón energética a la analogía didáctica de USGS (quebrar espaguetis). */
+export function describeEnergyAnalogy(comparison: EnergyComparison): RealWorldAnalogy {
+  const { energyRatio, higher } = comparison;
+  if (higher === "equal" || energyRatio < 1.05) {
+    return {
+      headline: "Misma escala energética (1 a 1)",
+      spaghettiText:
+        "En la analogía clásica de USGS: si el Evento B equivale a quebrar 1 espagueti seco, el Evento A también equivale a 1 espagueti.",
+    };
+  }
+
+  const count = energyRatio < 10 ? energyRatio.toFixed(1) : Math.round(energyRatio).toLocaleString("es-ES");
+  const lowerLabel = higher === "A" ? "Evento B" : "Evento A";
+  const higherLabel = higher === "A" ? "Evento A" : "Evento B";
+
+  let bundleNote = "";
+  if (energyRatio >= 25_000) {
+    bundleNote = ` (más de ${Math.round(energyRatio / 400).toLocaleString("es-ES")} paquetes completos de pasta a la vez).`;
+  } else if (energyRatio >= 400) {
+    bundleNote = ` (aproximadamente ${(energyRatio / 400).toFixed(1)} paquetes completos de pasta a la vez).`;
+  } else if (energyRatio >= 20) {
+    bundleNote = " (un puñado entero quebrado al mismo tiempo).";
+  } else {
+    bundleNote = ".";
+  }
+
+  return {
+    headline: `Analogía cotidiana: 1 espagueti vs. ${count} espaguetis`,
+    spaghettiText: `Si el ${lowerLabel} equivaliera a quebrar 1 solo espagueti, el ${higherLabel} equivaldría a quebrar ${count} espaguetis al mismo tiempo${bundleNote}`,
+  };
+}
+
+/** Calcula 3 datos curiosos reales directamente desde el catálogo auditado. */
+export function buildCatalogCuriosities(events: readonly SeismicEvent[]): readonly CatalogCuriosity[] {
+  if (events.length === 0) return [];
+
+  let strongest = events[0];
+  let deepest = events[0];
+  let minTime = events[0].timeUtc;
+  let maxTime = events[0].timeUtc;
+
+  for (const ev of events) {
+    if (ev.mag > strongest.mag) strongest = ev;
+    if (ev.depthKm > deepest.depthKm) deepest = ev;
+    if (ev.timeUtc < minTime) minTime = ev.timeUtc;
+    if (ev.timeUtc > maxTime) maxTime = ev.timeUtc;
+  }
+
+  const everestRatio = deepest.depthKm / 8.849;
+  const marianaRatio = deepest.depthKm / 10.984;
+  const m45Equivalent = Math.round(Math.pow(10, 1.5 * (strongest.mag - 4.5)));
+
+  const spanMs = Math.max(1, new Date(maxTime).getTime() - new Date(minTime).getTime());
+  const weeks = Math.max(1, spanMs / (1000 * 60 * 60 * 24 * 7));
+  const perWeek = events.length / weeks;
+
+  return [
+    {
+      id: "deepest-everest",
+      tag: "Escala vertical real",
+      headline: `El sismo más profundo ocurrió a ${deepest.depthKm.toFixed(1)} km bajo tierra`,
+      value: `≈ ${Math.round(everestRatio)}× la altura del Everest`,
+      detail: `También equivale a ~${Math.round(marianaRatio)} veces la Fosa de las Marianas (11 km). Registrado en ${deepest.place ?? deepest.id} (${deepest.timeUtc.slice(0, 10)}).`,
+    },
+    {
+      id: "strongest-vs-m45",
+      tag: "Salto logarítmico del catálogo",
+      headline: `El evento máximo (M ${strongest.mag.toFixed(1)}) frente a un sismo M 4.5`,
+      value: `≈ ${m45Equivalent.toLocaleString("es-ES")} sismos M 4.5 juntos`,
+      detail: `Un solo evento M ${strongest.mag.toFixed(1)} (${strongest.place ?? strongest.id}) libera una energía aproximada equivalente a decenas de miles de eventos del umbral mínimo del catálogo.`,
+    },
+    {
+      id: "weekly-pace",
+      tag: "Frecuencia observada",
+      headline: "Ritmo promedio en la ventana latinoamericana",
+      value: `${perWeek.toFixed(1)} eventos M ≥ 4.5 / semana`,
+      detail: `Calculado sobre los ${events.length.toLocaleString("es-ES")} registros auditados entre ${minTime.slice(0, 10)} y ${maxTime.slice(0, 10)} UTC.`,
+    },
+  ];
 }
 
 export function computeDepthBandBreakdown(events: readonly SeismicEvent[]): readonly DepthBandStats[] {
@@ -161,7 +255,6 @@ export function buildComparisonPresets(events: readonly SeismicEvent[]): readonl
   ];
 }
 
-/** Selecciona una muestra determinista y representativa para el diagrama didáctico de profundidad. */
 export function sampleDepthSchematicEvents(events: readonly SeismicEvent[], maxPoints = 180): readonly SeismicEvent[] {
   if (events.length <= maxPoints) return events;
 
