@@ -78,3 +78,21 @@ Playwright compila el banco aislado en raíz y subruta, valida los bytes reales 
 ## Orden propuesto para CI
 
 En GitHub Actions: verificar bytes y referencia Python → comprobar tipos y paridad TS con fixtures y catálogo → probar transiciones y salidas alteradas → compilar Vite y ejecutar las dos corridas en navegador → guardar traza y comparación esperado/obtenido. El banco versiona sus dependencias y su lockfile. La publicación del artefacto en Pages queda pendiente de la decisión de publicación.
+
+## Protocolo de disponibilidad (M2.4-A)
+
+- Vitest ejecuta el módulo del Worker con una cesión controlada y verifica PONG durante procesamiento y pausa, la identidad exacta y el descarte de PING sin asignación o con campos inválidos. El resultado del lote debe conservar registros y agregados.
+- Vitest comprueba correlación por canal, identidad y probeId, una consulta pendiente por Worker, duplicados, respuestas tardías, limpieza por RESULT, retirada, cierre y reemplazo de corrida con el mismo runId. Simula el error de envío de PING y compara lotes, commits, contadores y referencia científica antes y después de consultar.
+- Playwright ejecuta Workers nativos en Chromium en raíz y subruta. Consulta al Worker A en el checkpoint real y lo reanuda. Retiene una cesión del procesamiento desde el banco de pruebas para observar PONG antes de RESULT. Libera la cesión y exige 15 commits únicos, 1.901 eventos confirmados e igualdad con toda la referencia. La barrera pertenece a la prueba y no es un timeout ni una señal de avance.
+
+## Protocolo de disponibilidad y UI (M2.4-C)
+
+- **Módulo del Worker con tiempo simulado (`tests/unit/seismic-worker.test.ts`):** verifica tandas de 16 registros con cesión real (`setTimeout(0)`), respuesta `PONG` en procesamiento y en pausa, `PONG` tras `RESUME`, invalidación implícita tras `RESULT`, rechazo de asignaciones superpuestas y `RESUME` inválido, y conservación exacta de registros y agregados.
+- **Runtime y H-03 (`tests/unit/coordinator-liveness.test.ts`):** valida registro previo al envío (`PONG` síncrono), una consulta pendiente por Worker, rechazo de `PONG` con identidad, canal físico o `probeId` inválido, duplicados y tardíos, aislamiento de errores de envío (`probe_send_failed` sin terminar el Worker), invalidación por `RESULT`/retirada/reinicio/`reset`, verificación diferida resuelta y rechazada al cambiar de generación (H-03), y suscriptor que lanza excepción durante `verifying`.
+- **Chromium sobre la aplicación React real (`tests/browser/react-lab-liveness.spec.ts`):** ejecuta en `/` y en `/michidevs-cluster-sur/` la app compilada con Vite, verifica carga SHA-256 de 1.901 eventos, `PING`/`PONG` manual en pausa y durante procesamiento activo tras `RESUME` antes de `RESULT`, terminación física real de Worker B (`worker.once("close")`), reasignación con `attemptToken #2` y coincidencia exacta de ambos hashes científicos.
+
+La auditoría M2.4-C añade el reenvío de ASSIGN y RESUME al Worker B nativo sin fabricar respuestas. Antes de liberar la cesión del procesamiento, exige PONG en la aplicación. El JSON exportado confirma que ese PONG precede al único commit del mismo lote, sin error ni terminación. Para demostrar causalidad en la recuperación, se retiene la reasignación hasta observar físicamente el cierre de B antes de VERIFY_START y luego se exige el commit de A con token 2. El JSON también acredita cobertura exacta, ambos hashes, agregados y estadísticas.
+
+## Integración local M2.4-D
+
+Enumerar con `npx playwright test --list` antes de ejecutar. `root` y `pages` incluyen cuatro casos de canal y dos de `production.spec.ts` cada uno. `app-root` y `app-pages` incluyen dos casos de `react-lab-liveness.spec.ts` cada uno. El banco independiente procesa 15 lotes de hasta 128 eventos y React usa 16 con su configuración de 120. Ambos comprueban recuperación con token 2, cobertura y paridad. El runtime React cubre el fallo parcial de registro del canal y el trabajo del superviviente.

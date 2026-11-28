@@ -8,10 +8,13 @@ export function bindChannel(
   function close() {
     if (!live) return;
     live = false;
+    detach();
+    worker.terminate();
+  }
+  function detach() {
     worker.removeEventListener("message", message);
     worker.removeEventListener("messageerror", messageError);
     worker.removeEventListener("error", error);
-    worker.terminate();
   }
   function retire(reason: Parameters<typeof onLoss>[0]) {
     if (!live) return;
@@ -23,8 +26,18 @@ export function bindChannel(
   }
   function messageError() { retire("messageerror"); }
   function error() { retire("error"); }
-  worker.addEventListener("message", message);
-  worker.addEventListener("messageerror", messageError);
-  worker.addEventListener("error", error);
-  return { close, terminate: () => retire("terminate") };
+  try {
+    worker.addEventListener("message", message);
+    worker.addEventListener("messageerror", messageError);
+    worker.addEventListener("error", error);
+  } catch (error) {
+    live = false;
+    detach();
+    throw error;
+  }
+  return {
+    close,
+    terminate: () => retire("terminate"),
+    isActiveFor: (instance: Worker) => live && instance === worker,
+  };
 }

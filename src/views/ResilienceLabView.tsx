@@ -1,4 +1,4 @@
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type {
   CoordinatorAdapter,
   LabDatasetSelection,
@@ -31,6 +31,9 @@ const SPEED_OPTIONS = [
 ] as const;
 
 const CHUNK_SIZE_OPTIONS = [80, 120, 160, 240] as const;
+const probeTimeFormat = new Intl.DateTimeFormat("es-ES", {
+  dateStyle: "medium", timeStyle: "medium", timeZone: "UTC",
+});
 
 export default function ResilienceLabView({
   bundle,
@@ -39,6 +42,13 @@ export default function ResilienceLabView({
   onResetToFullCatalog,
 }: ResilienceLabViewProps) {
   const snapshot = useSyncExternalStore(coordinator.subscribe, coordinator.getSnapshot);
+  const progressRef = useRef<HTMLDivElement>(null);
+  const progressLabel = useId();
+  const aggregateTableLabel = useId();
+
+  function preserveFocus(control: HTMLButtonElement): void {
+    if (document.activeElement === control) progressRef.current?.focus();
+  }
 
   const [demoDelayMs, setDemoDelayMs] = useState<number>(360);
   const [chunkSize, setChunkSize] = useState<number>(120);
@@ -219,7 +229,10 @@ export default function ResilienceLabView({
               <button
                 type="button"
                 className="btn lab-resume-btn"
-                onClick={() => coordinator.resumePausedWorker("B")}
+                onClick={(event) => {
+                  preserveFocus(event.currentTarget);
+                  coordinator.resumePausedWorker("B");
+                }}
               >
                 Reanudar Worker B
               </button>
@@ -281,7 +294,7 @@ export default function ResilienceLabView({
       <section className="panel lab-progress-panel">
         <div className="lab-progress-head">
           <div>
-            <strong>Progreso de confirmación</strong>
+            <strong id={progressLabel}>Progreso de confirmación</strong>
             <span className="mono lab-run-id"> · {snapshot.runId}</span>
           </div>
           <span className="mono">
@@ -291,8 +304,11 @@ export default function ResilienceLabView({
           </span>
         </div>
         <div
+          ref={progressRef}
           className="lab-progress-track"
           role="progressbar"
+          tabIndex={-1}
+          aria-labelledby={progressLabel}
           aria-valuenow={progressPct}
           aria-valuemin={0}
           aria-valuemax={100}
@@ -308,6 +324,7 @@ export default function ResilienceLabView({
       <section className="workers-grid" aria-label="Estado de trabajadores Web Worker">
         {(["A", "B"] as const).map((id) => {
           const worker = snapshot.workers[id];
+          const historicalProbe = worker.state === "terminated" && worker.probe.lastAnsweredProbeId !== null;
           const displayStatus = id === "A" ? workerAStatus : workerBStatus;
           const statusClass =
             displayStatus === "DESCONECTADO"
@@ -354,6 +371,59 @@ export default function ResilienceLabView({
                   <strong>
                     {worker.activeTimeMs} ms · {worker.errors} err
                   </strong>
+                </div>
+              </div>
+
+              <div className="worker-probe-bar">
+                <button
+                  type="button"
+                  className="btn worker-probe-btn"
+                  aria-label={`Diagnosticar Worker ${id} (PING)`}
+                  disabled={
+                    snapshot.status !== "running" ||
+                    worker.state !== "busy" ||
+                    worker.currentChunkId === null ||
+                    worker.probe.status === "pending"
+                  }
+                  onClick={() => coordinator.requestWorkerProbe(id)}
+                >
+                  {worker.probe.status === "pending" ? "Consultando PING…" : `Diagnosticar ${id} (PING)`}
+                </button>
+                <div
+                  className={`worker-probe-status probe-${historicalProbe ? "historical" : worker.probe.status}`}
+                  data-testid={`worker-${id}-probe-status`}
+                  aria-live="polite"
+                >
+                  {historicalProbe ? (
+                    <>
+                      Último PONG antes de la desconexión: #{worker.probe.lastAnsweredProbeId}
+                      {worker.probe.lastAnsweredAtUtc && (
+                        <> · <time dateTime={worker.probe.lastAnsweredAtUtc}>
+                          {probeTimeFormat.format(new Date(worker.probe.lastAnsweredAtUtc))} UTC
+                        </time></>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {worker.probe.status === "idle" && "Diagnóstico liveness: sin consulta manual."}
+                      {worker.probe.status === "pending" &&
+                        `Diagnóstico liveness: PING #${worker.probe.pendingProbeId} pendiente…`}
+                      {worker.probe.status === "answered" &&
+                        `Diagnóstico liveness: PONG #${worker.probe.lastAnsweredProbeId} (${
+                          worker.probe.lastReportedPhase === "paused" ? "en pausa" : "procesando"
+                        }) · solo disponibilidad (no implica avance ni commit).`}
+                      {worker.probe.status === "send_failed" &&
+                        `Diagnóstico liveness: fallo al enviar PING (${
+                          worker.probe.lastError ?? "canal no disponible"
+                        }). El Worker y el lote continúan sin cambios.`}
+                    </>
+                  )}
+                  {worker.probe.rejectedCount > 0 && (
+                    <span className="mono">
+                      {" "}
+                      · {worker.probe.rejectedCount} respuesta(s) descartada(s)
+                    </span>
+                  )}
                 </div>
               </div>
             </article>
@@ -496,49 +566,51 @@ export default function ResilienceLabView({
           {/* Tabla comparativa de agregados */}
           <div className="audit-tables-grid">
             <div>
-              <h4 className="audit-subhead">Comparación de agregados (Workers vs. Referencia)</h4>
-              <table className="audit-table mono">
-                <thead>
-                  <tr>
-                    <th>Categoría</th>
-                    <th>Workers</th>
-                    <th>Referencia</th>
-                    <th>Estado</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {MAGNITUDE_BINS.map((bin) => {
-                    const act = mergedAggregates.magnitudeCounts[bin];
-                    const exp = expectedAggregates.magnitudeCounts[bin];
-                    return (
-                      <tr key={bin}>
-                        <td>Mag {bin}</td>
-                        <td>{act}</td>
-                        <td>{exp}</td>
-                        <td className={act === exp ? "cell-ok" : "cell-bad"}>{act === exp ? "OK" : "DIFF"}</td>
-                      </tr>
-                    );
-                  })}
-                  {(
-                    [
-                      ["shallow", "Prof. superficial (<70 km)"],
-                      ["intermediate", "Prof. intermedia (70–300 km)"],
-                      ["deep", "Prof. profunda (≥300 km)"],
-                    ] as const
-                  ).map(([bin, label]) => {
-                    const act = mergedAggregates.depthCounts[bin];
-                    const exp = expectedAggregates.depthCounts[bin];
-                    return (
-                      <tr key={bin}>
-                        <td>{label}</td>
-                        <td>{act}</td>
-                        <td>{exp}</td>
-                        <td className={act === exp ? "cell-ok" : "cell-bad"}>{act === exp ? "OK" : "DIFF"}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+              <h4 className="audit-subhead" id={aggregateTableLabel}>Comparación de agregados (Workers vs. Referencia)</h4>
+              <div className="audit-table-scroll" role="region" aria-labelledby={aggregateTableLabel} tabIndex={0}>
+                <table className="audit-table mono">
+                  <thead>
+                    <tr>
+                      <th>Categoría</th>
+                      <th>Workers</th>
+                      <th>Referencia</th>
+                      <th>Estado</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {MAGNITUDE_BINS.map((bin) => {
+                      const act = mergedAggregates.magnitudeCounts[bin];
+                      const exp = expectedAggregates.magnitudeCounts[bin];
+                      return (
+                        <tr key={bin}>
+                          <td>Mag {bin}</td>
+                          <td>{act}</td>
+                          <td>{exp}</td>
+                          <td className={act === exp ? "cell-ok" : "cell-bad"}>{act === exp ? "OK" : "DIFF"}</td>
+                        </tr>
+                      );
+                    })}
+                    {(
+                      [
+                        ["shallow", "Prof. superficial (<70 km)"],
+                        ["intermediate", "Prof. intermedia (70–300 km)"],
+                        ["deep", "Prof. profunda (≥300 km)"],
+                      ] as const
+                    ).map(([bin, label]) => {
+                      const act = mergedAggregates.depthCounts[bin];
+                      const exp = expectedAggregates.depthCounts[bin];
+                      return (
+                        <tr key={bin}>
+                          <td>{label}</td>
+                          <td>{act}</td>
+                          <td>{exp}</td>
+                          <td className={act === exp ? "cell-ok" : "cell-bad"}>{act === exp ? "OK" : "DIFF"}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
 
             {/* Hashes SHA-256 + Prueba de alteración */}
@@ -583,7 +655,10 @@ export default function ResilienceLabView({
                       {tamperRunning ? "Calculando SHA-256…" : "Simular alteración de 1 registro (+0.00001 M)"}
                     </button>
                     {tamperOutcome && (
-                      <button type="button" className="chip-btn" onClick={() => setTamperOutcome(null)}>
+                      <button type="button" className="chip-btn" onClick={(event) => {
+                        preserveFocus(event.currentTarget);
+                        setTamperOutcome(null);
+                      }}>
                         Limpiar prueba
                       </button>
                     )}

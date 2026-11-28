@@ -1,6 +1,9 @@
 import type { Aggregates, DepthBin, MagnitudeBin, SeismicEvent } from "../domain/catalog";
-import type { Assignment, CoordinatorToWorker, WorkerToCoordinator } from "./protocol";
+import type { Assignment, WorkerToCoordinator } from "./protocol";
 import { classifyDepth, classifyMagnitude, compareAsciiOrdinal } from "../domain/canonical";
+import { hasExactKeys, hasPingPayload, readAssignment, sameAssignment } from "./envelope";
+
+export const WORKER_BATCH_SIZE = 16;
 
 interface WorkerScopeLike {
   postMessage(message: WorkerToCoordinator): void;
@@ -14,16 +17,26 @@ interface MutableAggregates {
   depthCounts: Record<DepthBin, number>;
 }
 
-interface PausedWork {
+interface ActiveWork {
   readonly assignment: Assignment;
   readonly events: readonly SeismicEvent[];
+  readonly pauseAfterFirst: boolean;
   nextIndex: number;
   readonly processedRecords: SeismicEvent[];
   readonly partial: MutableAggregates;
+  paused: boolean;
+  resumeResolve: (() => void) | null;
 }
 
 const workerScope = self as unknown as WorkerScopeLike;
-let pausedWork: PausedWork | null = null;
+let activeWork: ActiveWork | null = null;
+// Cada instancia física pertenece a un Worker lógico y una corrida.
+let owner: Pick<Assignment, "runId" | "workerId"> | null = null;
+const lastAttempts = new Map<number, number>();
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
 
 function createEmptyAggregates(): MutableAggregates {
   return {
@@ -65,101 +78,149 @@ function freezeAggregates(source: MutableAggregates): Aggregates {
   };
 }
 
-function sameAssignment(a: Assignment, b: Assignment): boolean {
-  return (
-    a.runId === b.runId &&
-    a.chunkId === b.chunkId &&
-    a.workerId === b.workerId &&
-    a.attemptToken === b.attemptToken
-  );
-}
-
 function post(message: WorkerToCoordinator): void {
   workerScope.postMessage(message);
 }
 
-function finishWork(work: PausedWork): void {
-  for (let i = work.nextIndex; i < work.events.length; i++) {
-    const ev = work.events[i];
-    accumulateEvent(work.partial, ev);
-    work.processedRecords.push(ev);
-  }
-  pausedWork = null;
+function sendError(assignment: Assignment, error: unknown): void {
   post({
-    ...work.assignment,
-    type: "RESULT",
-    result: {
-      records: work.processedRecords,
-      aggregates: freezeAggregates(work.partial),
-    },
+    ...assignment,
+    type: "ERROR",
+    detail: error instanceof Error ? error.message : String(error),
+  });
+}
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
+
+async function processWork(work: ActiveWork): Promise<void> {
+  try {
+    if (work.pauseAfterFirst && work.events.length > 0) {
+      const first = work.events[0];
+      accumulateEvent(work.partial, first);
+      work.processedRecords.push(first);
+      work.nextIndex = 1;
+      work.paused = true;
+      post({
+        ...work.assignment,
+        type: "CHECKPOINT",
+        processed: 1,
+      });
+      await new Promise<void>((resolve) => {
+        work.resumeResolve = resolve;
+      });
+      work.resumeResolve = null;
+      work.paused = false;
+    }
+
+    while (work.nextIndex < work.events.length) {
+      const batchEnd = Math.min(work.nextIndex + WORKER_BATCH_SIZE, work.events.length);
+      for (let i = work.nextIndex; i < batchEnd; i++) {
+        const ev = work.events[i];
+        accumulateEvent(work.partial, ev);
+        work.processedRecords.push(ev);
+      }
+      work.nextIndex = batchEnd;
+      if (work.nextIndex < work.events.length) {
+        await yieldToEventLoop();
+      }
+    }
+
+    post({
+      ...work.assignment,
+      type: "RESULT",
+      result: {
+        records: work.processedRecords,
+        aggregates: freezeAggregates(work.partial),
+      },
+    });
+  } catch (error) {
+    sendError(work.assignment, error);
+  } finally {
+    if (activeWork === work) {
+      activeWork = null;
+    }
+  }
+}
+
+function handlePing(raw: Record<string, unknown>): void {
+  let identity: Assignment;
+  try {
+    identity = readAssignment(raw);
+  } catch {
+    return;
+  }
+  if (!hasPingPayload(raw)) return;
+  if (!activeWork || !sameAssignment(activeWork.assignment, identity)) {
+    return;
+  }
+  post({
+    ...activeWork.assignment,
+    type: "PONG",
+    probeId: raw.probeId,
+    phase: activeWork.paused ? "paused" : "processing",
   });
 }
 
 function handleMessage(raw: unknown): void {
-  if (!raw || typeof raw !== "object") return;
-  const msg = raw as Partial<CoordinatorToWorker>;
-  if (
-    typeof msg.runId !== "string" ||
-    typeof msg.chunkId !== "number" ||
-    (msg.workerId !== "A" && msg.workerId !== "B") ||
-    typeof msg.attemptToken !== "number"
-  ) {
+  if (!isPlainObject(raw)) return;
+
+  if (raw.type === "PING") {
+    handlePing(raw);
     return;
   }
 
-  const assignment: Assignment = {
-    runId: msg.runId,
-    chunkId: msg.chunkId,
-    workerId: msg.workerId,
-    attemptToken: msg.attemptToken,
-  };
-
+  let identity: Assignment;
   try {
-    if (msg.type === "ASSIGN") {
-      if (!Array.isArray(msg.events)) {
-        throw new Error("Payload ASSIGN sin arreglo de eventos");
-      }
-      // Nueva asignación descarta cualquier estado local previo y comienza desde índice 0.
-      const work: PausedWork = {
-        assignment,
-        events: msg.events,
-        nextIndex: 0,
-        processedRecords: [],
-        partial: createEmptyAggregates(),
-      };
-
-      if (msg.pauseAfterFirst && work.events.length > 0) {
-        const first = work.events[0];
-        accumulateEvent(work.partial, first);
-        work.processedRecords.push(first);
-        work.nextIndex = 1;
-        pausedWork = work;
-        post({
-          ...assignment,
-          type: "CHECKPOINT",
-          processed: 1,
-        });
-        return;
-      }
-
-      finishWork(work);
-      return;
-    }
-
-    if (msg.type === "RESUME") {
-      if (!pausedWork || !sameAssignment(pausedWork.assignment, assignment)) {
-        throw new Error("RESUME recibido sin asignación pausada coincidente");
-      }
-      finishWork(pausedWork);
-    }
-  } catch (error) {
-    pausedWork = null;
-    post({
-      ...assignment,
-      type: "ERROR",
-      detail: error instanceof Error ? error.message : String(error),
-    });
+    identity = readAssignment(raw);
+  } catch {
+    return;
   }
+
+  if (raw.type === "RESUME") {
+    if (
+      !hasExactKeys(raw, ["runId", "chunkId", "workerId", "attemptToken", "type"]) ||
+      !activeWork?.paused ||
+      !activeWork.resumeResolve ||
+      !sameAssignment(activeWork.assignment, identity)
+    ) return;
+    const resolve = activeWork.resumeResolve;
+    activeWork.resumeResolve = null;
+    activeWork.paused = false;
+    resolve();
+    return;
+  }
+
+  // Un rechazo de control no debe parecer un ERROR de la asignación vigente.
+  if (raw.type !== "ASSIGN" || activeWork ||
+      (owner && (owner.runId !== identity.runId || owner.workerId !== identity.workerId)) ||
+      identity.attemptToken <= (lastAttempts.get(identity.chunkId) ?? 0)) return;
+
+  if (
+    !hasExactKeys(raw, ["runId", "chunkId", "workerId", "attemptToken", "type", "events", "pauseAfterFirst"]) ||
+    !Array.isArray(raw.events) ||
+    typeof raw.pauseAfterFirst !== "boolean"
+  ) {
+    sendError(identity, new Error("Payload ASSIGN inválido"));
+    return;
+  }
+  owner ??= { runId: identity.runId, workerId: identity.workerId };
+  lastAttempts.set(identity.chunkId, identity.attemptToken);
+  const work: ActiveWork = {
+    assignment: identity,
+    events: raw.events as readonly SeismicEvent[],
+    pauseAfterFirst: raw.pauseAfterFirst,
+    nextIndex: 0,
+    processedRecords: [],
+    partial: createEmptyAggregates(),
+    paused: false,
+    resumeResolve: null,
+  };
+  activeWork = work;
+  void processWork(work);
 }
 
 workerScope.addEventListener("message", (event) => {
