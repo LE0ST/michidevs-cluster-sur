@@ -29,7 +29,7 @@ print("OK: seis archivos, catálogo completo y dos fixtures")
 '@ | python -B -
 ```
 
-Resultado local del 28-11-2026: seis archivos íntegros, igualdad del objeto Python completo para los tres conjuntos. Los tres módulos TypeScript pasan `tsc --strict --target ES2022 --module ESNext --moduleResolution bundler --noEmit` con TypeScript 5.9.3. Las siguientes pruebas corresponden a la implementación futura.
+Resultado local del 28-11-2026: seis archivos íntegros, igualdad del objeto Python completo para los tres conjuntos. Los tres módulos TypeScript pasan `tsc --strict --target ES2022 --module ESNext --moduleResolution bundler --noEmit` con TypeScript 5.9.3. La matriz describe la aceptación del motor completo. Las comprobaciones ejecutables de M0.1 se detallan al final.
 
 ## Matriz de aceptación
 
@@ -42,7 +42,7 @@ Resultado local del 28-11-2026: seis archivos íntegros, igualdad del objeto Pyt
 | Validación | Catálogo vacío, ID vacío o duplicado, campo ausente, número no finito o nulo numérico, fecha inválida. | Diagnóstico de esquema sin iniciar procesamiento. Inyectar `NaN` como objeto en memoria. |
 | Coordinador | Duplicar `RESULT` antes y después de otra asignación. Enviar un token antiguo, dueño incorrecto, canal distinto o `runId` anterior, incluso reutilizando `chunkId`. | Un commit por lote. Ningún mensaje rechazado libera al Worker ocupado. El contador y el resultado final permanecen correctos. |
 | Carreras | Entregar un resultado y la caída en los dos órdenes. Repetir avisos de caída. Terminar un Worker libre y terminar ambos con trabajo pendiente. Fallar `postMessage`. | Gana la primera transición válida. Los intentos consumidos conservan su token. No se pierde un commit, no hay tercer despacho y el agotamiento queda visible. |
-| Salida corrupta | Alterar `place` en un resultado válido, quitar un ID, sustituirlo por otro, duplicarlo o adulterar parciales conservando el total. | Un cambio de texto rompe `recordsHash` aunque conserve los conteos. La cobertura detecta los IDs. Conteos incompatibles fallan antes del commit. En prueba aislada del verificador, una redistribución de conteos cambia `aggregatesHash`. |
+| Salida corrupta | Alterar `place` en un resultado válido, quitar un ID, sustituirlo por otro, duplicarlo o adulterar parciales conservando el total. | El cotejo con el original rechaza el cambio de texto antes del commit. En una prueba independiente del hash, ese mismo cambio debe alterar el digest. La cobertura detecta los IDs. Conteos incompatibles fallan antes del commit. En prueba aislada del verificador, una redistribución de conteos cambia `aggregatesHash`. |
 | Reducción | Alterar solo una media esperada en una copia de la referencia en memoria. Probar una media en frontera de redondeo y hacer llegar los lotes en orden inverso. | Error de estadísticas aun con hashes iguales. Igualdad con Python para los casos válidos en cualquier orden. |
 | Navegador | Ejecutar catálogo completo en dos Workers nativos, primero sin fallo y luego con terminación, bajo la URL base del build de Pages. | Los dos módulos cargan, ambos procesan lotes, cada corrida iguala la misma referencia y el caso con fallo aporta la traza siguiente. |
 
@@ -57,6 +57,24 @@ Resultado local del 28-11-2026: seis archivos íntegros, igualdad del objeto Pyt
 
 El descarte tardío se prueba de manera determinista entregando una copia del viejo mensaje al manejador del coordinador después de la reasignación. Esta prueba de protocolo es independiente de la evidencia de terminación nativa.
 
+## Pruebas ejecutables de M0.1
+
+Desde la raíz, con Node 24, npm, Python y Pytest disponibles:
+
+```sh
+npm ci
+python -m pip install -r requirements-dev.txt
+python -m pytest -q tests/test_snapshot.py
+npm run typecheck
+npm test
+npx playwright install chromium
+npm run test:e2e
+```
+
+Vitest ejercita el intento con checkpoint duplicado, la pérdida física y los dos órdenes de caída, la conservación de commits, las promesas de verificación diferidas, los nueve campos, la precisión inferior a 1e-6, calendario y transporte. La prueba de BigInt invoca al intérprete Python y compara los bits binary64. El [registro de auditoría](audits/NEON_ADVERSARIAL_AUDIT.md) relaciona cada problema con su prueba de aceptación.
+
+Playwright compila el banco aislado en raíz y subruta, valida los bytes reales de events.json y ejecuta tres fallos sobre lotes sintéticos. Cada target revela su nombre `runId/A` o `runId/B`. El test observa el cierre físico del target seleccionado, comprueba que el superviviente sigue registrado y que el segundo intento devuelve el total esperado. El caso activo requiere señal después del primer cálculo y comprueba que el bucle no alcanzó su fin. El límite temporal de ese bucle pertenece exclusivamente al banco de pruebas. El caso de excepción lanza un error no capturado dentro del Worker. Los resultados científicos de los 15 lotes pertenecen a la futura prueba integrada del motor.
+
 ## Orden propuesto para CI
 
-En GitHub Actions: verificar bytes y referencia Python → comprobar tipos y paridad TS con fixtures y catálogo → probar transiciones y salidas alteradas → compilar Vite y ejecutar las dos corridas en navegador → guardar traza y comparación esperado/obtenido. Fijar versiones y lockfile al crear la aplicación. La publicación del artefacto en Pages queda pendiente de la decisión de publicación.
+En GitHub Actions: verificar bytes y referencia Python → comprobar tipos y paridad TS con fixtures y catálogo → probar transiciones y salidas alteradas → compilar Vite y ejecutar las dos corridas en navegador → guardar traza y comparación esperado/obtenido. El banco versiona sus dependencias y su lockfile. La publicación del artefacto en Pages queda pendiente de la decisión de publicación.

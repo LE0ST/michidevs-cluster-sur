@@ -1,13 +1,22 @@
 import type { Assignment, ChunkResult } from "../workers/protocol";
 
+export type AttemptPhase =
+  | { readonly phase: "processing"; readonly pauseRequested: false; readonly checkpointConsumed: false }
+  | { readonly phase: "awaiting_checkpoint"; readonly pauseRequested: true; readonly checkpointConsumed: false }
+  | { readonly phase: "paused" | "processing"; readonly pauseRequested: true; readonly checkpointConsumed: true };
+
+export interface RunIdentity {
+  readonly runId: string;
+  readonly generation: number;
+}
+
 /** Una entrada por chunkId en el registro de una corrida. */
 export type ChunkState =
   | { readonly status: "queued"; readonly lastToken: number }
-  | {
+  | (AttemptPhase & {
       readonly status: "assigned";
       readonly assignment: Assignment;
-      readonly phase: "processing" | "paused";
-    }
+    })
   | {
       readonly status: "committed";
       readonly assignment: Assignment;

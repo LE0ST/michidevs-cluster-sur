@@ -17,7 +17,7 @@
 | Elizabeth y responsable técnico | Ratificar v1.0 con seis decimales una vez superada la paridad TypeScript de fixtures y catálogo. | Un cambio de precisión o redondeo requiere una nueva versión y regeneración coordinada de referencia, fixtures y manifiesto. Los originales se conservan hasta recibir autorización expresa. |
 | Equipo de la demo | Adoptar inicialmente 128 eventos por lote, dos asignaciones máximas, sin reemplazar al Worker caído, y pausa explícita tras el primer registro del lote elegido. | Produce una demostración repetible de trabajo parcial perdido y conservado. El equipo puede ajustar tamaño y presentación tras un ensayo en el equipo del jurado. |
 | Equipo científico y de publicación | Confirmar licencias, atribuciones, versión de las capas tectónicas y fecha UTC real de descarga. | Permite decidir qué recursos se distribuirán públicamente. El manifiesto registra generación y consulta, mientras la documentación original deja estos datos de procedencia pendientes. |
-| Responsable del repositorio | Identificar el repositorio Git de destino, su rama y la subruta de Pages, y autorizar la publicación cuando corresponda. | Esta carpeta se recibió sin metadatos Git. La compilación y la demostración local pueden avanzar independientemente. |
+| Responsable de publicación | Autorizar Pages después de validar el artefacto de la aplicación. | El remoto público es LE0ST/michidevs-cluster-sur, la rama estable es main y la subruta de prueba es /michidevs-cluster-sur/. |
 
 ## Riesgos que condicionan la aceptación
 
@@ -26,6 +26,10 @@
 - **Demostración demasiado rápida.** El catálogo cabe en memoria y un Worker puede acabar antes del clic. El checkpoint deja pendiente un lote cuya ejecución parcial ya se observó. El ensayo debe incluir una corrida normal sin pausa.
 - **Procedencia y alcance científico.** Un manifiesto distribuido junto a los datos permite verificar consistencia. La atribución y las condiciones de redistribución se resuelven con las fuentes originales. El último mes tiene cobertura parcial y los gráficos deben identificarlo.
 - **Rutas en Pages.** Una ruta absoluta al módulo o al JSON puede funcionar en la raíz local y fallar al publicar bajo el nombre del repositorio. CI debe ensayar esa subruta con el build estático.
+
+## Resolución M0.1
+
+Los ocho hallazgos y sus pruebas están en la [auditoría](audits/NEON_ADVERSARIAL_AUDIT.md). Se adopta una política común para eventos del canal, checkpoints de un solo uso, pérdida del Worker libre y verificación con generación. La comparación estricta previa al commit complementa el digest v1.0. El banco E2E identifica la instancia por corrida y nombre y observa su cierre. Un cuelgue silencioso requiere terminación manual, sin heartbeat ni timeout operativo. La licencia del código y las condiciones de las capas se tratan por separado en el [README](../README.md).
 
 ## Próxima tarea
 
