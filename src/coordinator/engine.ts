@@ -260,8 +260,9 @@ export class SeismicCoordinator {
     try {
       this.workers.get(workerId)?.postMessage(command);
     } catch (error) {
-      this.channels.get(workerId)?.terminate();
-      if (!this.channels.has(workerId)) this.failRun("No se pudo reanudar: " + String(error));
+      const channel = this.channels.get(workerId);
+      if (channel) channel.terminate();
+      else this.failRun("No se pudo reanudar: " + String(error));
     }
     this.emit();
   }
@@ -472,7 +473,9 @@ export class SeismicCoordinator {
         this.record("assignment_send_failed", {
           workerId, chunkId, attemptToken, detail: String(error),
         });
-        this.channels.get(workerId)?.terminate();
+        const channel = this.channels.get(workerId);
+        if (channel) channel.terminate();
+        else this.failRun("No se pudo enviar la asignación al Worker " + workerId + " · " + String(error));
         return;
       }
     }
@@ -488,6 +491,8 @@ export class SeismicCoordinator {
     if (![...this.ledger.chunks.values()].every(state => state.status === "committed")) return;
     const ledger = this.ledger;
     const expected = this.expectedReference;
+    const runId = this.slot.runId;
+    const generation = this.slot.generation;
     if (!expected) {
       this.failRun("No se cargó la referencia científica");
       return;
@@ -525,13 +530,17 @@ export class SeismicCoordinator {
         if (!sameJson(independent, verification.actual)) {
           throw new Error("Las dos rutas de referencia no coinciden");
         }
+        const currentSlot = this.slot;
+        if (!currentSlot || currentSlot.runId !== runId || currentSlot.generation !== generation) return;
         this.finalResult = verification.actual;
       },
     ).then(() => {
-      if (this.slot?.status === "verified") {
+      const currentSlot = this.slot;
+      if (!currentSlot || currentSlot.runId !== runId || currentSlot.generation !== generation) return;
+      if (currentSlot.status === "verified") {
         this.record("run_verified", { detail: "La salida coincide con la referencia Python" });
       } else {
-        this.record("run_failed", { detail: this.slot?.failure ?? "Verificación fallida" });
+        this.record("run_failed", { detail: currentSlot.failure ?? "Verificación fallida" });
       }
       this.emit();
     });
