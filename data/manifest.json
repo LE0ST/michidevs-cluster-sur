@@ -1,0 +1,115 @@
+{
+  "schemaVersion": "1.0",
+  "datasetName": "Cluster Sur - Seismic Catalog",
+  "generatedAtUtc": "2026-11-28T02:54:43.848008+00:00",
+  "source": {
+    "provider": "USGS",
+    "catalog": "ComCat",
+    "queryUrl": "https://earthquake.usgs.gov/fdsnws/event/1/query?format=csv&starttime=2025-01-01&endtime=2026-11-27&minmagnitude=4.5&minlatitude=-56&maxlatitude=33&minlongitude=-118&maxlongitude=-34&orderby=time-asc",
+    "attribution": "U.S. Geological Survey"
+  },
+  "coverage": {
+    "startTimeUtc": "2025-01-01T00:00:00Z",
+    "endTimeExclusiveUtc": "2026-11-27T00:00:00Z",
+    "minLatitude": -56,
+    "maxLatitude": 33,
+    "minLongitude": -118,
+    "maxLongitude": -34,
+    "minMagnitude": 4.5
+  },
+  "tectonicSource": {
+    "authors": "Hasterok et al. (2022)",
+    "repository": "https://github.com/dhasterok/global_tectonics"
+  },
+  "quality": {
+    "totalEvents": 1901,
+    "duplicateRows": 0,
+    "duplicateIds": 0,
+    "missingIds": 0,
+    "eventTypes": {
+      "earthquake": 1901
+    },
+    "missingValues": {
+      "time": 0,
+      "latitude": 0,
+      "longitude": 0,
+      "depth": 0,
+      "mag": 0,
+      "magType": 0,
+      "nst": 0,
+      "gap": 0,
+      "dmin": 0,
+      "rms": 0,
+      "net": 0,
+      "id": 0,
+      "updated": 0,
+      "place": 0,
+      "type": 0,
+      "horizontalError": 0,
+      "depthError": 0,
+      "magError": 2,
+      "magNst": 0,
+      "status": 0,
+      "locationSource": 0,
+      "magSource": 0
+    }
+  },
+  "hashAlgorithm": "SHA-256",
+  "files": {
+    "usgs_raw.csv": {
+      "sha256": "2370608dc6fe1eafbdbf62617f3e1a89c9b5cc70b59c272b995cf6488cfe7deb",
+      "sizeBytes": 361817
+    },
+    "events.json": {
+      "sha256": "812cd7c54ae1c33e249d692d493a8c8ec7259943a8bc20cd62481d7b40740b85",
+      "sizeBytes": 493751
+    },
+    "events_enriched.csv": {
+      "sha256": "29d80d06bc6a7941dde1b327df5a00eea0aaa9146da014696230c7f0fab65f1f",
+      "sizeBytes": 1015836
+    },
+    "plates.geojson": {
+      "sha256": "0c768d543100248fa21c2df70964803228e8cdd52805a08962834549782a0a95",
+      "sizeBytes": 301316
+    },
+    "boundaries.geojson": {
+      "sha256": "8aa1c504064d723023bb5d18e8712ce6461211d804bdea92d679599fb38c7e18",
+      "sizeBytes": 124946
+    },
+    "reference.json": {
+      "sha256": "103222ecd0ae598fe099013500fb6f04597838bc4a7da79bcdb552373b8fa1a5",
+      "sizeBytes": 1166
+    }
+  },
+  "canonicalization": {
+    "version": "1.0",
+    "encoding": "UTF-8",
+    "recordOrder": "id ascending",
+    "protectedFields": [
+      "id",
+      "timeUtc",
+      "lat",
+      "lon",
+      "depthKm",
+      "mag",
+      "magType",
+      "place",
+      "type"
+    ],
+    "numericFields": [
+      "depthKm",
+      "lat",
+      "lon",
+      "mag"
+    ],
+    "numericDecimalPlaces": 6,
+    "numericRepresentation": "string",
+    "negativeZero": "0.000000",
+    "nullRepresentation": "null",
+    "aggregateKeysSorted": true,
+    "jsonSeparators": [
+      ",",
+      ":"
+    ]
+  }
+}

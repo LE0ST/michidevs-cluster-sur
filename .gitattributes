@@ -1,0 +1,5 @@
+* text=auto eol=lf
+data/** -text
+tests/*fixture.json -text
+Cluster_Sur_Documentacion/** -text
+scripts/build_reference.py -text

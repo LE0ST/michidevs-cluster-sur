@@ -1,0 +1,86 @@
+{
+  "synthetic": true,
+  "description": "Synthetic cases for Python-TypeScript parity",
+  "events": [
+    {
+      "id": "ci41461608",
+      "timeUtc": "2026-05-10T07:10:21.250Z",
+      "lat": 32.971333333333,
+      "lon": -115.56233333333,
+      "depthKm": 14.53,
+      "mag": 4.6648691912206,
+      "magType": "mw",
+      "place": "Océano Pacífico, Ecuador",
+      "type": "earthquake"
+    },
+    {
+      "id": "ci41572064",
+      "timeUtc": "2026-11-03T18:27:31.190Z",
+      "lat": 32.43083,
+      "lon": -115.17967,
+      "depthKm": 15.59,
+      "mag": 4.89,
+      "magType": "mw",
+      "place": null,
+      "type": "earthquake"
+    },
+    {
+      "id": "pr2025056002",
+      "timeUtc": "2025-02-25T05:48:55.100Z",
+      "lat": -0.0,
+      "lon": -68.0846,
+      "depthKm": 70,
+      "mag": 5.0,
+      "magType": "ml",
+      "place": "102 km NNE of Punta Cana, Dominican Republic",
+      "type": "earthquake"
+    },
+    {
+      "id": "pr2025061002",
+      "timeUtc": "2025-03-02T12:40:21.670Z",
+      "lat": 19.4435,
+      "lon": -78.1234565,
+      "depthKm": 300,
+      "mag": 6.0,
+      "magType": "md",
+      "place": "110 km NNE of Punta Cana, Dominican Republic",
+      "type": "earthquake"
+    }
+  ],
+  "expected": {
+    "schemaVersion": "1.0",
+    "totalEvents": 4,
+    "monthlyCounts": {
+      "2025-02": 1,
+      "2025-03": 1,
+      "2026-05": 1,
+      "2026-11": 1
+    },
+    "magnitudeCounts": {
+      "4.5-4.9": 2,
+      "5.0-5.9": 1,
+      "6.0-6.9": 1,
+      "7.0-7.9": 0,
+      "8.0+": 0
+    },
+    "depthCounts": {
+      "shallow": 2,
+      "intermediate": 1,
+      "deep": 1
+    },
+    "statistics": {
+      "minMagnitude": 4.6648691912206,
+      "maxMagnitude": 6.0,
+      "meanMagnitude": 5.1387,
+      "minDepthKm": 14.53,
+      "maxDepthKm": 300,
+      "meanDepthKm": 100.03
+    },
+    "integrity": {
+      "algorithm": "SHA-256",
+      "canonicalizationVersion": "1.0",
+      "recordsHash": "797323c215e33bf237e5c3a77f50d00c50fbecde5e1847c3a6bb4cca20c285d6",
+      "aggregatesHash": "f15e11e771623e8e31d7e7ce9ce8319c93046f9b7f57bd3b409b27626047c5cc"
+    }
+  }
+}

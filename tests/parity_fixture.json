@@ -1,0 +1,155 @@
+{
+  "events": [
+    {
+      "id": "ci41461608",
+      "timeUtc": "2026-05-10T07:10:21.250Z",
+      "lat": 32.971333333333,
+      "lon": -115.56233333333,
+      "depthKm": 14.53,
+      "mag": 4.6648691912206,
+      "magType": "mw",
+      "place": "3 km WSW of Brawley, CA",
+      "type": "earthquake"
+    },
+    {
+      "id": "ci41572064",
+      "timeUtc": "2026-11-03T18:27:31.190Z",
+      "lat": 32.43083,
+      "lon": -115.17967,
+      "depthKm": 15.59,
+      "mag": 4.89,
+      "magType": "mw",
+      "place": "9 km N of Delta, B.C., MX",
+      "type": "earthquake"
+    },
+    {
+      "id": "pr2025056002",
+      "timeUtc": "2025-02-25T05:48:55.100Z",
+      "lat": 19.4565,
+      "lon": -68.0846,
+      "depthKm": 46.0,
+      "mag": 5.85,
+      "magType": "ml",
+      "place": "102 km NNE of Punta Cana, Dominican Republic",
+      "type": "earthquake"
+    },
+    {
+      "id": "pr2025061002",
+      "timeUtc": "2025-03-02T12:40:21.670Z",
+      "lat": 19.4435,
+      "lon": -67.869,
+      "depthKm": 7.0,
+      "mag": 4.52,
+      "magType": "md",
+      "place": "110 km NNE of Punta Cana, Dominican Republic",
+      "type": "earthquake"
+    },
+    {
+      "id": "pr2025119001",
+      "timeUtc": "2025-04-29T16:11:25.750Z",
+      "lat": 18.2983,
+      "lon": -68.28,
+      "depthKm": 96.0,
+      "mag": 4.55,
+      "magType": "md",
+      "place": "34 km SSE of Punta Cana, Dominican Republic",
+      "type": "earthquake"
+    },
+    {
+      "id": "pr2025124000",
+      "timeUtc": "2025-05-04T06:58:24.280Z",
+      "lat": 18.9858,
+      "lon": -64.316,
+      "depthKm": 20.0,
+      "mag": 5.63,
+      "magType": "ml",
+      "place": "88 km NE of Cruz Bay, U.S. Virgin Islands",
+      "type": "earthquake"
+    },
+    {
+      "id": "pr2025175000",
+      "timeUtc": "2025-06-24T02:45:43.620Z",
+      "lat": 19.2245,
+      "lon": -68.1103,
+      "depthKm": 68.0,
+      "mag": 5.7,
+      "magType": "mw",
+      "place": "77 km NNE of Punta Cana, Dominican Republic",
+      "type": "earthquake"
+    },
+    {
+      "id": "pr2025217000",
+      "timeUtc": "2025-08-05T09:23:51.280Z",
+      "lat": 18.1665,
+      "lon": -68.3226,
+      "depthKm": 168.0,
+      "mag": 5.7,
+      "magType": "ml",
+      "place": "38 km SE of Boca de Yuma, Dominican Republic",
+      "type": "earthquake"
+    },
+    {
+      "id": "pr2026041000",
+      "timeUtc": "2026-02-10T20:49:12.850Z",
+      "lat": 17.5233,
+      "lon": -68.0666,
+      "depthKm": 24.0,
+      "mag": 4.67,
+      "magType": "md",
+      "place": "106 km WSW of Pole Ojea, Puerto Rico",
+      "type": "earthquake"
+    },
+    {
+      "id": "pr2026050001",
+      "timeUtc": "2026-02-19T14:18:06.650Z",
+      "lat": 19.8711,
+      "lon": -66.5455,
+      "depthKm": 34.0,
+      "mag": 5.1,
+      "magType": "ml",
+      "place": "155 km N of Arecibo, Puerto Rico",
+      "type": "earthquake"
+    }
+  ],
+  "expected": {
+    "schemaVersion": "1.0",
+    "totalEvents": 10,
+    "monthlyCounts": {
+      "2025-02": 1,
+      "2025-03": 1,
+      "2025-04": 1,
+      "2025-05": 1,
+      "2025-06": 1,
+      "2025-08": 1,
+      "2026-02": 2,
+      "2026-05": 1,
+      "2026-11": 1
+    },
+    "magnitudeCounts": {
+      "4.5-4.9": 5,
+      "5.0-5.9": 5,
+      "6.0-6.9": 0,
+      "7.0-7.9": 0,
+      "8.0+": 0
+    },
+    "depthCounts": {
+      "shallow": 8,
+      "intermediate": 2,
+      "deep": 0
+    },
+    "statistics": {
+      "minMagnitude": 4.52,
+      "maxMagnitude": 5.85,
+      "meanMagnitude": 5.1275,
+      "minDepthKm": 7.0,
+      "maxDepthKm": 168.0,
+      "meanDepthKm": 49.312
+    },
+    "integrity": {
+      "algorithm": "SHA-256",
+      "canonicalizationVersion": "1.0",
+      "recordsHash": "82ada0df866547cc3d6b4691a08af19d5b680ee1d4a7ae8ef7d9d92c1a801f62",
+      "aggregatesHash": "bba72d10fd8ccae167cf9da1d7f4c78cdab5225d6f5eed998fc267dd1aaac495"
+    }
+  }
+}
