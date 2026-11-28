@@ -211,7 +211,7 @@ export class SeismicCoordinator {
     this.history = [];
     this.sequence = 0;
     this.chunkRecords = chunkRecords;
-    this.ledger = { workers: { A: "idle", B: "idle" }, chunks };
+    this.ledger = { workers: { A: "terminated", B: "terminated" }, chunks };
 
     this.record("run_started", { detail: "Snapshot de " + totalEvents + " eventos" });
     for (const workerId of WORKER_IDS) {
@@ -221,19 +221,25 @@ export class SeismicCoordinator {
         const channel = bindChannel(
           worker,
           data => {
-            if (this.slot === run) this.handleMessage(workerId, data);
+            if (this.slot === run && this.workers.get(workerId) === worker && this.channels.has(workerId)) {
+              this.handleMessage(workerId, data);
+            }
           },
           reason => {
             if (this.slot === run) this.handleWorkerLoss(workerId, reason);
           },
         );
         this.channels.set(workerId, channel);
+        this.ledger.workers[workerId] = "idle";
         this.record("worker_created", { workerId });
       } catch (error) {
         this.handleWorkerCreationFailure(workerId, error);
       }
     }
 
+    if (this.workers.size === 0) {
+      this.failRun("No se pudo crear un Worker disponible");
+    }
     if (this.slot === run && run.status === "running") {
       this.emit();
       if (this.slot === run) this.dispatchAvailable();
@@ -307,22 +313,24 @@ export class SeismicCoordinator {
     if (!entry) throw new Error("Worker " + workerId + " no tiene un checkpoint pausado");
     const [chunkId, state] = entry;
     if (state.status !== "assigned") return;
+    const worker = this.workerForSend(workerId);
+    if (!worker) return;
+    const ledger = this.ledger;
     const nextPhase = advancePhase(state, "RESUME");
-    this.ledger.chunks.set(chunkId, { ...state, ...nextPhase });
-    const command = { ...state.assignment, type: "RESUME" as const };
-    this.record("worker_resumed", {
-      workerId,
-      chunkId,
-      attemptToken: state.assignment.attemptToken,
-    });
     try {
-      this.workers.get(workerId)?.postMessage(command);
+      worker.postMessage({ ...state.assignment, type: "RESUME" });
     } catch (error) {
-      const channel = this.channels.get(workerId);
-      if (channel) channel.terminate();
-      else this.failRun("No se pudo reanudar: " + String(error));
+      this.record("resume_send_failed", {
+        workerId, chunkId, attemptToken: state.assignment.attemptToken, detail: String(error),
+      });
+      this.handleWorkerLoss(workerId, "terminate");
       return;
     }
+    if (this.ledger !== ledger || ledger.chunks.get(chunkId) !== state) return;
+    ledger.chunks.set(chunkId, { ...state, ...nextPhase });
+    this.record("worker_resumed", {
+      workerId, chunkId, attemptToken: state.assignment.attemptToken,
+    });
     this.emit();
   }
 
@@ -339,17 +347,23 @@ export class SeismicCoordinator {
   private handleWorkerCreationFailure(workerId: WorkerId, error: unknown): void {
     if (!this.ledger || !this.slot || this.slot.status !== "running") return;
     this.record("worker_creation_failed", { workerId, detail: String(error) });
-    const action = retireWorker(this.ledger, workerId);
-    if (action === "fail") this.failRun("No se pudo crear un Worker disponible");
+    this.closeWorker(workerId);
   }
 
-  private handleWorkerLoss(
-    workerId: WorkerId,
-    reason: "terminate" | "error" | "messageerror",
-  ): void {
-    if (!this.ledger || !this.slot || this.slot.status !== "running") return;
-    this.channels.delete(workerId);
-    this.workers.delete(workerId);
+  private workerForSend(workerId: WorkerId): Worker | undefined {
+    const worker = this.workers.get(workerId);
+    const channel = this.channels.get(workerId);
+    if (worker && channel && channel.isActiveFor(worker)) return worker;
+
+    const reason = !worker ? "instancia ausente" : !channel ? "canal ausente" : "canal inactivo o incompatible";
+    this.record("worker_registry_fault", { workerId, detail: reason });
+    this.handleWorkerLoss(workerId, reason);
+    return undefined;
+  }
+
+  private handleWorkerLoss(workerId: WorkerId, reason: string): void {
+    if (!this.ledger || this.slot?.status !== "running" || this.ledger.workers[workerId] === "terminated") return;
+    this.closeWorker(workerId);
     this.record("worker_lost", { workerId, detail: reason });
     const action = retireWorker(this.ledger, workerId);
     if (action === "fail") {
@@ -434,7 +448,7 @@ export class SeismicCoordinator {
         workerId: channelWorkerId, chunkId: assignment.chunkId,
         attemptToken: assignment.attemptToken, detail: data.detail,
       });
-      this.channels.get(channelWorkerId)?.terminate();
+      this.handleWorkerLoss(channelWorkerId, "terminate");
       return;
     }
 
@@ -489,6 +503,8 @@ export class SeismicCoordinator {
 
     for (const workerId of WORKER_IDS) {
       if (this.ledger.workers[workerId] !== "idle") continue;
+      const worker = this.workerForSend(workerId);
+      if (!worker) return;
       const queued = [...this.ledger.chunks.entries()].find(([, state]) => state.status === "queued");
       if (!queued) continue;
       const [chunkId, state] = queued;
@@ -522,7 +538,7 @@ export class SeismicCoordinator {
       });
 
       try {
-        this.workers.get(workerId)?.postMessage({
+        worker.postMessage({
           ...assignment,
           type: "ASSIGN",
           events: this.chunkRecords.get(chunkId) ?? [],
@@ -532,9 +548,7 @@ export class SeismicCoordinator {
         this.record("assignment_send_failed", {
           workerId, chunkId, attemptToken, detail: String(error),
         });
-        const channel = this.channels.get(workerId);
-        if (channel) channel.terminate();
-        else this.failRun("No se pudo enviar la asignación al Worker " + workerId + " · " + String(error));
+        this.handleWorkerLoss(workerId, "terminate");
         return;
       }
     }
@@ -614,13 +628,27 @@ export class SeismicCoordinator {
     this.emit();
   }
 
+  private closeWorker(workerId: WorkerId): void {
+    const channel = this.channels.get(workerId);
+    const worker = this.workers.get(workerId);
+    this.channels.delete(workerId);
+    this.workers.delete(workerId);
+    if (channel) channel.close();
+    else if (worker) worker.terminate();
+  }
+
   private closeWorkers(): void {
-    for (const channel of this.channels.values()) channel.close();
-    this.channels.clear();
-    this.workers.clear();
-    if (this.ledger) {
-      this.ledger.workers.A = "terminated";
-      this.ledger.workers.B = "terminated";
+    for (const workerId of WORKER_IDS) this.closeWorker(workerId);
+    if (!this.ledger) return;
+    this.ledger.workers.A = "terminated";
+    this.ledger.workers.B = "terminated";
+    for (const [chunkId, chunk] of this.ledger.chunks) {
+      if (chunk.status !== "assigned") continue;
+      this.ledger.chunks.set(chunkId, {
+        status: "failed",
+        lastToken: chunk.assignment.attemptToken,
+        reason: this.slot?.failure ?? "Corrida cerrada",
+      });
     }
   }
 

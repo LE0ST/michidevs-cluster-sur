@@ -105,6 +105,10 @@ test("recupera un lote tras terminar físicamente A y verifica la referencia com
   expect(recovered?.pauseAfterFirst).toBe(false);
   if (!recovered) throw new Error("No se reasignó el lote perdido");
 
+  const beforeLateResult = coordinator.getSnapshot();
+  emitResult(a, assignA);
+  expect(coordinator.getSnapshot()).toEqual(beforeLateResult);
+
   emitResult(b, recovered);
   await vi.waitFor(() => expect(coordinator.getSnapshot()?.status).toBe("verified"));
 
@@ -716,10 +720,13 @@ test("un digest rechazado en la corrida vigente publica un solo fallo", async ()
   expect(run.updates.filter(update => update.status === "failed")).toEqual([snapshot]);
 });
 
-function lifecycleHarness(onUpdate?: (snapshot: CoordinatorSnapshot) => void) {
+function lifecycleHarness(
+  onUpdate?: (snapshot: CoordinatorSnapshot) => void,
+  create: (id: WorkerId) => FakeWorker = () => new FakeWorker(),
+) {
   const workers = new Map<WorkerId, FakeWorker>();
   const factory = vi.fn((id: WorkerId) => {
-    const worker = new FakeWorker();
+    const worker = create(id);
     workers.set(id, worker);
     return worker as unknown as Worker;
   });
@@ -769,5 +776,124 @@ test("M2.3-A: reemplazar con el mismo runId descarta el resultado del Worker ant
   emitResult(previousA, assigned(previousA));
   expect(coordinator.getSnapshot()).toEqual(before);
   emitResult(worker("A"), assigned(worker("A")));
+  await vi.waitFor(() => expect(coordinator.getSnapshot()).toMatchObject({ status: "verified", result: expected }));
+});
+
+test.each([
+  ["workers", "instancia ausente"],
+  ["channels", "canal ausente"],
+] as const)("M2.3-B: registro incompleto en %s durante dispatch", async (registry, detail) => {
+  const { coordinator, worker, expected } = lifecycleHarness(snapshot => {
+    if (snapshot.history.some(event => event.type === "chunk_assigned")) return;
+    coordinator[registry].delete("A");
+  });
+  coordinator.start(events, expected);
+  expect(worker("A").terminated).toBe(true);
+  expect(worker("A").messages).toEqual([]);
+  expect(coordinator.getSnapshot()?.history).toContainEqual(expect.objectContaining({
+    type: "worker_registry_fault", workerId: "A", detail,
+  }));
+  expect(coordinator.getSnapshot()?.history.filter(event => event.type === "chunk_assigned")).toEqual([
+    expect.objectContaining({ workerId: "B", chunkId: 0, attemptToken: 1 }),
+  ]);
+  emitResult(worker("B"), assigned(worker("B")));
+  await vi.waitFor(() => expect(coordinator.getSnapshot()).toMatchObject({ status: "verified", result: expected }));
+});
+
+test.each(["missing", "send-error"] as const)("M2.3-B: RESUME sin entrega (%s) no confirma la transición", async failure => {
+  const { coordinator, worker, expected } = lifecycleHarness();
+  coordinator.start(events, expected, { pauseOn: { workerId: "A", chunkId: 0 } });
+  const a = worker("A");
+  const { runId, workerId, chunkId, attemptToken } = assigned(a);
+  a.send({ runId, workerId, chunkId, attemptToken, type: "CHECKPOINT", processed: 1 });
+  expect(coordinator.getSnapshot()?.chunks[0].phase).toBe("paused");
+  let phaseDuringSend: string | undefined;
+  if (failure === "missing") {
+    coordinator["workers"].delete("A");
+  } else {
+    vi.spyOn(a, "postMessage").mockImplementationOnce(() => {
+      phaseDuringSend = coordinator.getSnapshot()?.chunks[0].phase;
+      throw new Error("envío rechazado");
+    });
+  }
+  coordinator.resumeWorker("A");
+  if (failure === "send-error") expect(phaseDuringSend).toBe("paused");
+  const recovered = assigned(worker("B"));
+  expect(a.terminated).toBe(true);
+  expect(recovered).toMatchObject({ chunkId: 0, attemptToken: 2, pauseAfterFirst: false });
+  const history = coordinator.getSnapshot()?.history ?? [];
+  expect(history.some(event => event.type === "worker_resumed")).toBe(false);
+  expect(history).toContainEqual(expect.objectContaining({
+    type: failure === "missing" ? "worker_registry_fault" : "resume_send_failed", workerId: "A",
+  }));
+  emitResult(worker("B"), recovered);
+  await vi.waitFor(() => expect(coordinator.getSnapshot()).toMatchObject({ status: "verified", result: expected }));
+});
+
+test("M2.3-B: ASSIGN rechazado se reintenta una vez y retira el canal sin duplicar eventos", async () => {
+  const a = new FakeWorker();
+  vi.spyOn(a, "postMessage").mockImplementationOnce(() => { throw new Error("envío rechazado"); });
+  const terminate = vi.spyOn(a, "terminate");
+  const { coordinator, worker, expected } = lifecycleHarness(undefined, id => id === "A" ? a : new FakeWorker());
+  coordinator.start(events, expected);
+  const recovered = assigned(worker("B"));
+  expect(recovered).toMatchObject({ chunkId: 0, attemptToken: 2 });
+  expect(coordinator.getSnapshot()?.history).toContainEqual(expect.objectContaining({
+    type: "assignment_send_failed", workerId: "A", attemptToken: 1,
+  }));
+  const before = coordinator.getSnapshot();
+  a.dispatchEvent(new Event("error"));
+  a.dispatchEvent(new Event("messageerror"));
+  expect(() => coordinator.terminateWorker("A")).toThrow("no está activo");
+  expect(terminate).toHaveBeenCalledTimes(1);
+  expect(coordinator.getSnapshot()).toEqual(before);
+  emitResult(worker("B"), recovered);
+  await vi.waitFor(() => expect(coordinator.getSnapshot()).toMatchObject({ status: "verified", result: expected }));
+});
+
+test.each([
+  ["A", ["A"], "B"],
+  ["B", ["B"], "A"],
+  ["ambos", ["A", "B"], undefined],
+] as const)("M2.3-B: falla WorkerFactory para %s", async (_, failed, survivor) => {
+  const { coordinator, factory, worker, expected } = lifecycleHarness(undefined, id => {
+    if (failed.some(workerId => workerId === id)) throw new Error("creación rechazada");
+    return new FakeWorker();
+  });
+  coordinator.start(events, expected);
+  expect(factory).toHaveBeenCalledTimes(2);
+  const snapshot = coordinator.getSnapshot()!;
+  expect(snapshot.history.filter(event => event.type === "worker_creation_failed").map(event => event.workerId)).toEqual(failed);
+  for (const id of failed) expect(snapshot.workers[id]).toBe("terminated");
+  if (!survivor) {
+    expect(snapshot).toMatchObject({ status: "failed", failure: "No se pudo crear un Worker disponible" });
+    expect(snapshot.chunks.every(chunk => chunk.status !== "assigned")).toBe(true);
+    return;
+  }
+  expect(assigned(worker(survivor))).toMatchObject({ attemptToken: 1 });
+  emitResult(worker(survivor), assigned(worker(survivor)));
+  await vi.waitFor(() => expect(coordinator.getSnapshot()).toMatchObject({ status: "verified", result: expected }));
+});
+
+test("M2.3-B: un fallo parcial de bindChannel desvincula y termina la instancia", async () => {
+  const a = new FakeWorker();
+  const add = a.addEventListener.bind(a);
+  vi.spyOn(a, "addEventListener").mockImplementation((type, callback, options) => {
+    if (type === "messageerror") throw new Error("vinculación rechazada");
+    add(type, callback, options);
+  });
+  const remove = vi.spyOn(a, "removeEventListener");
+  const terminate = vi.spyOn(a, "terminate");
+  const { coordinator, worker, expected } = lifecycleHarness(undefined, id => id === "A" ? a : new FakeWorker());
+  coordinator.start(events, expected);
+  expect(remove).toHaveBeenCalledWith("message", expect.any(Function));
+  expect(terminate).toHaveBeenCalledTimes(1);
+  expect(coordinator["workers"].has("A")).toBe(false);
+  expect(coordinator["channels"].has("A")).toBe(false);
+  const before = coordinator.getSnapshot();
+  expect(before?.workers.A).toBe("terminated");
+  a.send(null);
+  expect(coordinator.getSnapshot()).toEqual(before);
+  emitResult(worker("B"), assigned(worker("B")));
   await vi.waitFor(() => expect(coordinator.getSnapshot()).toMatchObject({ status: "verified", result: expected }));
 });
