@@ -46,6 +46,7 @@ export default function SeismicMap({
   const platesLayerRef = useRef<L.GeoJSON | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const highlightLayerRef = useRef<L.LayerGroup | null>(null);
+  const tileErrorsRef = useRef<number>(0);
   const onSelectRef = useRef(onSelectEvent);
   onSelectRef.current = onSelectEvent;
 
@@ -127,16 +128,19 @@ export default function SeismicMap({
       },
     ).addTo(map);
 
-    let tileErrors = 0;
     const tileLayer = L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; CARTO',
       subdomains: "abcd",
       maxZoom: 18,
     });
 
+    tileLayer.on("tileload", () => {
+      tileErrorsRef.current = 0;
+    });
+
     tileLayer.on("tileerror", () => {
-      tileErrors += 1;
-      if (tileErrors >= 3) {
+      tileErrorsRef.current += 1;
+      if (tileErrorsRef.current >= 4) {
         setTileAutoFallback(true);
         setUseOfflineBase(true);
       }
@@ -183,13 +187,16 @@ export default function SeismicMap({
         boundariesLayerRef.current.bringToBack();
       }
     } else {
-      if (!map.hasLayer(tileLayer)) {
-        tileLayer.addTo(map);
-      }
+      tileErrorsRef.current = 0;
       if (boundariesLayerRef.current) {
         map.removeLayer(boundariesLayerRef.current);
         boundariesLayerRef.current = null;
       }
+      if (!map.hasLayer(tileLayer)) {
+        tileLayer.addTo(map);
+      }
+      tileLayer.bringToBack();
+      tileLayer.redraw();
     }
   }, [useOfflineBase, boundariesData]);
 
@@ -274,6 +281,12 @@ export default function SeismicMap({
     }
   }, [selectedEventId, events]);
 
+  const handleToggleOfflineBase = () => {
+    tileErrorsRef.current = 0;
+    setTileAutoFallback(false);
+    setUseOfflineBase((prev) => !prev);
+  };
+
   return (
     <div className="map-card">
       <div className="map-toolbar">
@@ -311,10 +324,7 @@ export default function SeismicMap({
             type="button"
             className={`chip-btn ${useOfflineBase ? "active" : ""}`}
             aria-pressed={useOfflineBase}
-            onClick={() => {
-              setTileAutoFallback(false);
-              setUseOfflineBase((prev) => !prev);
-            }}
+            onClick={handleToggleOfflineBase}
           >
             {useOfflineBase ? "Volver al mapa online" : "Ver mapa offline (local)"}
           </button>
