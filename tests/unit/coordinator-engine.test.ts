@@ -152,6 +152,156 @@ test("RESUME conserva el intento y completa un checkpoint sin reasignar el lote"
   expect(coordinator.getSnapshot()?.chunks[0]?.attemptToken).toBe(1);
 });
 
+function startH04(runId: string, pauseA = false) {
+  const workers = new Map<WorkerId, FakeWorker>();
+  const coordinator = new SeismicCoordinator(id => {
+    const worker = new FakeWorker();
+    workers.set(id, worker);
+    return worker as unknown as Worker;
+  });
+  const expected = fixture.expected as ReferenceV1;
+  coordinator.start(events, expected, {
+    chunkSize: 5,
+    pauseOn: pauseA ? { workerId: "A", chunkId: 0 } : undefined,
+    runId,
+  });
+
+  const a = workers.get("A");
+  const b = workers.get("B");
+  if (!a || !b) throw new Error("No se crearon los dos Workers");
+  const assignmentA = assigned(a);
+  const assignmentB = assigned(b);
+  return { coordinator, a, b, assignmentA, assignmentB, expected };
+}
+
+test.each(["terminate", "error", "messageerror"] as const)("H-04: perder B en reposo (%s) conserva el lote y los commits previos", async reason => {
+  const { coordinator, a, b, assignmentA, assignmentB, expected } = startH04("m2-idle-" + reason, true);
+  expect(assignmentA).toMatchObject({ chunkId: 0, attemptToken: 1, pauseAfterFirst: true });
+  expect(assignmentB).toMatchObject({ chunkId: 1, attemptToken: 1 });
+  const { runId, workerId, chunkId, attemptToken } = assignmentA;
+  const identity = { runId, workerId, chunkId, attemptToken };
+  a.send({ ...identity, type: "CHECKPOINT", processed: 1 });
+  emitResult(b, assignmentB);
+  const before = coordinator.getSnapshot();
+  expect(before).toMatchObject({
+    status: "running",
+    workers: { A: "busy", B: "idle" },
+    totalEvents: 10,
+    totalChunks: 2,
+    committedEvents: 5,
+    chunks: [
+      { chunkId: 0, status: "assigned", workerId: "A", attemptToken: 1, phase: "paused" },
+      { chunkId: 1, status: "committed", workerId: "B", attemptToken: 1 },
+    ],
+  });
+
+  if (reason === "terminate") coordinator.terminateWorker("B");
+  else b.dispatchEvent(new Event(reason));
+  expect(b.terminated).toBe(true);
+  expect(a.terminated).toBe(false);
+  const after = coordinator.getSnapshot();
+  expect(after).toMatchObject({
+    status: "running", workers: { A: "busy", B: "terminated" }, committedEvents: 5, failure: undefined,
+  });
+  expect(after?.chunks).toEqual(before?.chunks);
+  expect(a.messages).toEqual([assignmentA]);
+  expect(b.messages).toEqual([assignmentB]);
+  expect(after?.history.filter(event => event.type === "worker_lost")).toEqual([
+    expect.objectContaining({ workerId: "B", detail: reason }),
+  ]);
+
+  coordinator.resumeWorker("A");
+  expect(a.messages).toEqual([assignmentA, { ...identity, type: "RESUME" }]);
+  emitResult(a, assignmentA);
+  await vi.waitFor(() => expect(coordinator.getSnapshot()?.status).toBe("verified"));
+  const verified = coordinator.getSnapshot();
+  expect(verified).toMatchObject({
+    committedEvents: 10,
+    workers: { A: "terminated", B: "terminated" },
+    result: expected,
+  });
+  expect(verified?.history.filter(event => event.type === "chunk_committed")).toMatchObject([
+    { workerId: "B", chunkId: 1, attemptToken: 1 },
+    { workerId: "A", chunkId: 0, attemptToken: 1 },
+  ]);
+  expect(a.terminated).toBe(true);
+});
+
+test("H-04: perder B en reposo y luego A con trabajo pendiente falla y conserva el commit", () => {
+  const { coordinator, a, b, assignmentA, assignmentB } = startH04("m2-both-lost");
+  emitResult(b, assignmentB);
+  expect(coordinator.getSnapshot()).toMatchObject({
+    status: "running", workers: { A: "busy", B: "idle" }, committedEvents: 5,
+  });
+
+  coordinator.terminateWorker("B");
+  const pending = coordinator.getSnapshot();
+  expect(pending).toMatchObject({
+    status: "running", workers: { A: "busy", B: "terminated" }, committedEvents: 5,
+    chunks: [
+      { chunkId: 0, status: "assigned", workerId: "A", attemptToken: 1, phase: "processing" },
+      { chunkId: 1, status: "committed", workerId: "B", attemptToken: 1 },
+    ],
+  });
+  expect(a.terminated).toBe(false);
+
+  a.dispatchEvent(new Event("error"));
+  const failed = coordinator.getSnapshot();
+  expect(failed).toMatchObject({
+    status: "failed", failure: "Recuperación agotada: error", result: undefined,
+    workers: { A: "terminated", B: "terminated" }, committedEvents: 5,
+    chunks: [{ chunkId: 0, status: "failed" }, { chunkId: 1, status: "committed" }],
+  });
+  expect(failed?.chunks[1]).toEqual(pending?.chunks[1]);
+  expect(a.terminated).toBe(true);
+  expect(b.terminated).toBe(true);
+  expect(a.messages).toEqual([assignmentA]);
+  expect(b.messages).toEqual([assignmentB]);
+  expect(failed?.history.filter(event => event.type === "chunk_committed")).toEqual([
+    expect.objectContaining({ workerId: "B", chunkId: 1, attemptToken: 1 }),
+  ]);
+  expect(failed?.history.filter(event => event.type === "worker_lost")).toMatchObject([
+    { workerId: "B", detail: "terminate" }, { workerId: "A", detail: "error" },
+  ]);
+  expect(failed?.history.filter(event => event.type === "run_failed")).toHaveLength(1);
+  expect(failed?.history.some(event => event.type === "verification_started" || event.type === "run_verified")).toBe(false);
+});
+
+test("H-04: el cierre y los errores tardíos tras el último commit conservan la verificación", async () => {
+  const { coordinator, a, b, assignmentA, assignmentB, expected } = startH04("m2-close-while-verifying");
+  const pending = Promise.withResolvers<void>();
+  const nativeDigest = crypto.subtle.digest.bind(crypto.subtle);
+  const digest = vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(
+    (...args) => pending.promise.then(() => nativeDigest(...args)),
+  );
+  try {
+    emitResult(b, assignmentB);
+    emitResult(a, assignmentA);
+    const verifying = coordinator.getSnapshot();
+    expect(digest).toHaveBeenCalledTimes(1);
+    expect(verifying).toMatchObject({
+      status: "verifying", committedEvents: 10, workers: { A: "terminated", B: "terminated" },
+    });
+    expect(a.terminated).toBe(true);
+    expect(b.terminated).toBe(true);
+
+    a.dispatchEvent(new Event("error"));
+    b.dispatchEvent(new Event("messageerror"));
+    expect(coordinator.getSnapshot()).toEqual(verifying);
+
+    pending.resolve();
+    await vi.waitFor(() => expect(coordinator.getSnapshot()).toMatchObject({
+      status: "verified", result: expected, failure: undefined, committedEvents: 10,
+    }));
+    const history = coordinator.getSnapshot()?.history ?? [];
+    expect(history.filter(event => event.type === "run_verified")).toHaveLength(1);
+    expect(history.some(event => event.type === "worker_lost" || event.type === "run_failed")).toBe(false);
+  } finally {
+    pending.resolve();
+    digest.mockRestore();
+  }
+});
+
 test("descarta un RESULT tardío y no libera la asignación vigente", async () => {
   const workers = new Map<WorkerId, FakeWorker>();
   const coordinator = new SeismicCoordinator(id => {
