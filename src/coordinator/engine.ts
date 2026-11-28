@@ -14,13 +14,14 @@ import { assertReturnedRecords } from "../domain/returned-records";
 import type { Assignment, WorkerId } from "../workers/protocol";
 import { readAssignment } from "../workers/envelope";
 import { bindChannel } from "../workers/channel";
-import type { ChunkState, RunSlot, WorkerState } from "./state";
+import type { ChunkState, WorkerState } from "./state";
 import {
   advancePhase,
   initialPhase,
   retireWorker,
   verifyCommittedRun,
 } from "./transitions";
+import type { RunSlot } from "./transitions";
 
 export type WorkerFactory = (workerId: WorkerId, runId: string) => Worker;
 
@@ -392,7 +393,7 @@ export class SeismicCoordinator {
         throw new TypeError("RESULT con payload inválido");
       }
       const records = data.result.records as SeismicEvent[];
-      const aggregates = data.result.aggregates as Aggregates;
+      const aggregates = data.result.aggregates as unknown as Aggregates;
       const originals = this.chunkRecords.get(assignment.chunkId);
       if (!originals) throw new Error("No existe el lote original");
       assertReturnedRecords(new Map(originals.map(row => [row.id, row])), records);
