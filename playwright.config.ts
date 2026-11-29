@@ -22,7 +22,7 @@ export default defineConfig({
     })),
     ...appTargets.map(({ name, port, path }) => ({
       name,
-      testMatch: /(?:react-lab-liveness|observatory-map)\.spec\.ts$/,
+      testMatch: /(?:react-lab-liveness|observatory-map|education-preparedness|visual-resilience-lab)\.spec\.ts$/,
       use: { baseURL: "http://127.0.0.1:" + port + path },
     })),
     {

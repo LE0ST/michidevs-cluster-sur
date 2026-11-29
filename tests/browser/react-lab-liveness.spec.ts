@@ -84,9 +84,9 @@ test.describe("Aplicación React real · Worker Liveness y recuperación física
     });
 
     await page.goto(baseURL!);
-    await expect(page.locator(".integrity-pill")).toContainText("SHA-256 OK · 1901 eventos", { timeout: 20000 });
+    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos verificados/, { timeout: 20000 });
 
-    await page.getByRole("button", { name: /Verificar/i }).click();
+    await page.getByRole("button", { name: /^Verificar \(/i }).click();
     await page.locator(".lab-field select").first().selectOption("0");
     const pauseCheckbox = page.getByLabel("Pausar Worker B en 1er lote (checkpoint)");
     await expect(pauseCheckbox).toBeChecked();
@@ -112,6 +112,8 @@ test.describe("Aplicación React real · Worker Liveness y recuperación física
 
     const workerBCards = page.locator(".worker-card").nth(1);
     await expect(workerBCards).toContainText("PAUSADO (CHECKPOINT)");
+    await page.getByTestId("lab-technical-details").locator("summary").click();
+    await expect(page.getByTestId("lab-technical-details")).toHaveAttribute("open", "");
 
     await page.getByRole("button", { name: "Diagnosticar Worker B (PING)" }).click();
     await expect(page.getByTestId("worker-B-probe-status")).toContainText("PONG #1 (en pausa)");
@@ -200,9 +202,9 @@ test.describe("Aplicación React real · Worker Liveness y recuperación física
       };
     });
     await page.goto(baseURL!);
-    await expect(page.locator(".integrity-pill")).toContainText("SHA-256 OK · 1901 eventos", { timeout: 20000 });
+    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos verificados/, { timeout: 20000 });
 
-    await page.getByRole("button", { name: /Verificar/i }).click();
+    await page.getByRole("button", { name: /^Verificar \(/i }).click();
     await page.locator(".lab-field select").first().selectOption("0");
     await page.getByRole("button", { name: "Iniciar 2 Workers" }).click();
 
@@ -216,6 +218,8 @@ test.describe("Aplicación React real · Worker Liveness y recuperación física
     const workerB = namedWorkers.find((w) => w.name.endsWith("/B"))!.worker;
 
     await expect(page.locator(".worker-card").nth(1)).toContainText("PAUSADO (CHECKPOINT)");
+    await page.getByTestId("lab-technical-details").locator("summary").click();
+    await expect(page.getByTestId("lab-technical-details")).toHaveAttribute("open", "");
 
     // Interceptar la primera cesión real setTimeout(0) tras RESUME para demostrar PONG en procesamiento antes de RESULT.
     await workerB.evaluate(() => {

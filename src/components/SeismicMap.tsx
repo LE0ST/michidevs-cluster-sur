@@ -15,6 +15,11 @@ interface SeismicMapProps {
   readonly manifest: CatalogManifest;
   readonly selectedEventId: string | null;
   readonly onSelectEvent: (event: SeismicEvent) => void;
+  readonly selectedCountryAdm0?: string | null;
+  readonly onSelectCountry?: (adm0: string | null) => void;
+  readonly onBasemapLoaded?: (basemap: LoadedLocalBasemap) => void;
+  readonly tectonicsFocusRequest?: { readonly seq: number } | null;
+  readonly onConsumeTectonicsFocus?: () => void;
 }
 
 interface CountryLabelFeatureProps {
@@ -55,20 +60,36 @@ const OCEAN_LABELS: readonly { readonly name: string; readonly lat: number; read
 
 function colorForDepth(depthKm: number): string {
   const bin = classifyDepth(depthKm);
-  if (bin === "shallow") return "#c84b31";
-  if (bin === "intermediate") return "#d48a1f";
-  return "#1e6091";
+  if (bin === "shallow") return "#d95f02";
+  if (bin === "intermediate") return "#2563eb";
+  return "#6d28d9";
 }
 
 function colorForMagnitude(mag: number): string {
-  if (mag >= 7.0) return "#7f1d1d";
-  if (mag >= 6.0) return "#c84b31";
-  if (mag >= 5.0) return "#d48a1f";
-  return "#0b6e79";
+  if (mag >= 7.0) return "#9b0d3d";
+  if (mag >= 6.0) return "#d95f02";
+  if (mag >= 5.0) return "#d97706";
+  return "#0f766e";
 }
 
-function radiusForMagnitude(mag: number): number {
-  return Math.max(3.5, Math.min(18, 2.5 + (mag - 4.3) * 3.6));
+function radiusForMagnitude(mag: number, zoom: number = SOUTH_AMERICA_ZOOM): number {
+  const zoomScale = Math.max(0.76, Math.min(1.38, 0.76 + (zoom - 3.0) * 0.14));
+  const base = 2.4 + (mag - 4.3) * 3.1;
+  return Math.max(2.6, Math.min(18, Number((base * zoomScale).toFixed(2))));
+}
+
+function styleCountryFeature(
+  feature: GeoJSON.Feature | undefined,
+  selectedCountryAdm0: string | null,
+): L.PathOptions {
+  const adm0 = (feature?.properties as CountryLabelFeatureProps | undefined)?.adm0 ?? null;
+  const isSelected = Boolean(selectedCountryAdm0 && adm0 === selectedCountryAdm0);
+  return {
+    color: isSelected ? "#b9114a" : "#9c8f86",
+    weight: isSelected ? 1.7 : 0.7,
+    fillColor: isSelected ? "#ffe8de" : "#f7efe9",
+    fillOpacity: isSelected ? 0.96 : 0.92,
+  };
 }
 
 function escapeHtml(value: string): string {
@@ -115,12 +136,15 @@ function geoJsonInPane(
   pane: string,
   renderer: L.SVG,
   style: L.PathOptions | L.StyleFunction,
+  interactive = false,
+  onEachFeature?: (feature: GeoJSON.Feature, layer: L.Layer) => void,
 ): L.GeoJSON {
   const options: L.GeoJSONOptions & { renderer?: L.Renderer } = {
     pane,
     renderer,
-    interactive: false,
+    interactive,
     style,
+    onEachFeature,
   };
   return L.geoJSON(data, options);
 }
@@ -130,6 +154,11 @@ export default function SeismicMap({
   manifest,
   selectedEventId,
   onSelectEvent,
+  selectedCountryAdm0 = null,
+  onSelectCountry,
+  onBasemapLoaded,
+  tectonicsFocusRequest = null,
+  onConsumeTectonicsFocus,
 }: SeismicMapProps) {
   // Referencias separadas: React controla solo .leaflet-stage; Leaflet controla exclusivamente containerRef.
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -154,6 +183,13 @@ export default function SeismicMap({
   const onlineProbeSeqRef = useRef(0);
   const onSelectRef = useRef(onSelectEvent);
   onSelectRef.current = onSelectEvent;
+  const onSelectCountryRef = useRef(onSelectCountry);
+  onSelectCountryRef.current = onSelectCountry;
+  const onBasemapLoadedRef = useRef(onBasemapLoaded);
+  onBasemapLoadedRef.current = onBasemapLoaded;
+  const selectedCountryAdm0Ref = useRef<string | null>(selectedCountryAdm0 ?? null);
+  selectedCountryAdm0Ref.current = selectedCountryAdm0 ?? null;
+  const prevSelectedCountryRef = useRef<string | null>(null);
 
   const onlineConfig = useMemo(() => resolveOnlineBasemapConfig(), []);
   const queryBounds = useMemo(
@@ -185,6 +221,7 @@ export default function SeismicMap({
   } | null>(null);
 
   const [mapZoom, setMapZoom] = useState<number>(SOUTH_AMERICA_ZOOM);
+  const lastHandledTectonicsSeqRef = useRef<number>(0);
 
   // Seguimiento de conectividad sin pérdida silenciosa de la cartografía local.
   useEffect(() => {
@@ -226,6 +263,7 @@ export default function SeismicMap({
         if (!cancelled) {
           setLocalBasemap(loaded);
           setLocalBasemapError(null);
+          onBasemapLoadedRef.current?.(loaded);
         }
       })
       .catch((error: unknown) => {
@@ -295,7 +333,7 @@ export default function SeismicMap({
     };
 
     createPane("basemapOceanPane", 210, false);
-    createPane("basemapLandPane", 220, false);
+    createPane("basemapLandPane", 220, true);
     createPane("basemapBorderPane", 230, false);
     createPane("onlineTilePane", 250, false);
     createPane("tectonicPane", 310, false);
@@ -342,7 +380,18 @@ export default function SeismicMap({
     };
     map.on("zoomend", handleZoom);
 
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            if (mapRef.current === map) {
+              map.invalidateSize({ pan: false });
+            }
+          })
+        : null;
+    resizeObserver?.observe(el);
+
     return () => {
+      resizeObserver?.disconnect();
       map.off("zoomend", handleZoom);
       map.remove();
       mapRef.current = null;
@@ -362,6 +411,23 @@ export default function SeismicMap({
     };
   }, [queryBounds]);
 
+  // Activación cruzada desde Datos curiosos (ejecutado tras montar mapRef).
+  useEffect(() => {
+    if (!tectonicsFocusRequest) return;
+    if (lastHandledTectonicsSeqRef.current === tectonicsFocusRequest.seq) return;
+    lastHandledTectonicsSeqRef.current = tectonicsFocusRequest.seq;
+    setShowTectonics(true);
+    const map = mapRef.current;
+    if (map) {
+      const reducedMotion =
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      map.setView([-16, -75], 4, { animate: !reducedMotion });
+    }
+    onConsumeTectonicsFocus?.();
+  }, [tectonicsFocusRequest, onConsumeTectonicsFocus]);
+
   // Renderizado persistente de la cartografía base local Natural Earth 50m.
   useEffect(() => {
     const map = mapRef.current;
@@ -374,15 +440,23 @@ export default function SeismicMap({
         localBasemap.countries as GeoJsonObject,
         "basemapLandPane",
         landSvg,
-        (feature) => {
-          const adm0 = (feature?.properties as CountryLabelFeatureProps | undefined)?.adm0;
-          const isPeru = adm0 === "PER";
-          return {
-            color: isPeru ? "#416374" : "#95a9b8",
-            weight: isPeru ? 1.2 : 0.65,
-            fillColor: isPeru ? "#dfede6" : "#f2f5f7",
-            fillOpacity: 0.96,
-          };
+        (feature) => styleCountryFeature(feature, selectedCountryAdm0Ref.current),
+        true,
+        (feature, layer) => {
+          const props = (feature.properties ?? {}) as CountryLabelFeatureProps;
+          const adm0 = props.adm0 ?? "";
+          if (!adm0) return;
+          const label = props.nameEs ?? props.name ?? adm0;
+          layer.on("click", (ev) => {
+            L.DomEvent.stopPropagation(ev);
+            const current = selectedCountryAdm0Ref.current;
+            onSelectCountryRef.current?.(current === adm0 ? null : adm0);
+          });
+          layer.bindTooltip(escapeHtml(label), {
+            sticky: true,
+            direction: "top",
+            className: "country-hover-tooltip",
+          });
         },
       ).addTo(map);
     }
@@ -449,19 +523,48 @@ export default function SeismicMap({
       if (mapZoom < 5 && !PRIMARY_COUNTRY_CODES.has(adm0)) {
         continue;
       }
-      const isPeru = adm0 === "PER";
+      const isSelected = Boolean(selectedCountryAdm0 && adm0 === selectedCountryAdm0);
       L.marker([props.labelLat, props.labelLon], {
         pane: "basemapLabelsPane",
         interactive: false,
         keyboard: false,
         icon: L.divIcon({
           className: "map-country-label-wrap",
-          html: `<span class="map-country-label${isPeru ? " is-peru" : ""}">${escapeHtml(labelText)}</span>`,
+          html: `<span class="map-country-label${isSelected ? " is-selected" : ""}">${escapeHtml(labelText)}</span>`,
           iconSize: [0, 0],
         }),
       }).addTo(labelsGroup);
     }
-  }, [localBasemap, baseMode, mapZoom]);
+  }, [localBasemap, baseMode, mapZoom, selectedCountryAdm0]);
+
+  // Resaltado y encuadre geográfico al seleccionar o limpiar un país.
+  useEffect(() => {
+    const map = mapRef.current;
+    const countriesLayer = countriesLayerRef.current;
+    if (!map || !countriesLayer || !localBasemap) return;
+
+    const targetAdm0 = selectedCountryAdm0 ?? null;
+    countriesLayer.setStyle((feature) => styleCountryFeature(feature, targetAdm0));
+
+    if (targetAdm0 && targetAdm0 !== prevSelectedCountryRef.current) {
+      let matchedBounds: L.LatLngBounds | null = null;
+      countriesLayer.eachLayer((subLayer) => {
+        const layerFeature = (subLayer as L.GeoJSON & { feature?: GeoJSON.Feature }).feature;
+        const adm0 = (layerFeature?.properties as CountryLabelFeatureProps | undefined)?.adm0;
+        if (adm0 === targetAdm0 && "getBounds" in subLayer && typeof (subLayer as L.Polygon).getBounds === "function") {
+          const layerBounds = (subLayer as L.Polygon).getBounds();
+          matchedBounds = matchedBounds ? matchedBounds.extend(layerBounds) : layerBounds;
+        }
+      });
+      if (matchedBounds && (matchedBounds as L.LatLngBounds).isValid()) {
+        map.fitBounds((matchedBounds as L.LatLngBounds).pad(0.18), { padding: [24, 24], maxZoom: 6.5, animate: true });
+      }
+    } else if (!targetAdm0 && prevSelectedCountryRef.current) {
+      map.setView(SOUTH_AMERICA_CENTER, SOUTH_AMERICA_ZOOM, { animate: true });
+    }
+
+    prevSelectedCountryRef.current = targetAdm0;
+  }, [selectedCountryAdm0, localBasemap]);
 
   // Gestión del modo online opcional: nunca destruye la cartografía local subyacente.
   useEffect(() => {
@@ -564,14 +667,19 @@ export default function SeismicMap({
 
     for (const ev of ordered) {
       const fill = colorMode === "depth" ? colorForDepth(ev.depthKm) : colorForMagnitude(ev.mag);
+      const isStrong = ev.mag >= 6.0;
+      const strokeWeight =
+        mapZoom <= 4 ? (isStrong ? 1.1 : 0) : mapZoom < 6 ? (ev.mag >= 5.5 ? 0.85 : 0.3) : isStrong ? 1.2 : 0.55;
+      const opacityFill =
+        mapZoom <= 4 ? (isStrong ? 0.86 : 0.6) : mapZoom < 6 ? (isStrong ? 0.9 : 0.7) : isStrong ? 0.92 : 0.78;
       const marker = L.circleMarker([ev.lat, ev.lon], {
         renderer,
         pane: "epicentersPane",
-        radius: radiusForMagnitude(ev.mag),
-        color: "#0d1b26",
-        weight: ev.mag >= 6.0 ? 1.2 : 0.6,
+        radius: radiusForMagnitude(ev.mag, mapZoom),
+        color: "#101b2d",
+        weight: strokeWeight,
         fillColor: fill,
-        fillOpacity: ev.mag >= 6.0 ? 0.88 : 0.7,
+        fillOpacity: opacityFill,
       });
 
       marker.bindTooltip(
@@ -579,13 +687,14 @@ export default function SeismicMap({
         { direction: "top", sticky: true },
       );
 
-      marker.on("click", () => {
+      marker.on("click", (mouseEv) => {
+        L.DomEvent.stopPropagation(mouseEv);
         onSelectRef.current(ev);
       });
 
       marker.addTo(layerGroup);
     }
-  }, [events, colorMode]);
+  }, [events, colorMode, mapZoom]);
 
   // Resaltado del evento seleccionado siempre por encima de los marcadores.
   useEffect(() => {
@@ -601,11 +710,11 @@ export default function SeismicMap({
 
     L.circleMarker([selected.lat, selected.lon], {
       pane: "highlightPane",
-      radius: radiusForMagnitude(selected.mag) + 5,
-      color: "#0d1b26",
+      radius: radiusForMagnitude(selected.mag, mapZoom) + 5,
+      color: "#101b2d",
       weight: 2.5,
       fillColor: "#ffffff",
-      fillOpacity: 0.25,
+      fillOpacity: 0.28,
       interactive: false,
     }).addTo(highlightGroup);
 
@@ -617,7 +726,7 @@ export default function SeismicMap({
       }
     }
     lastPannedSelectedIdRef.current = selectedEventId;
-  }, [selectedEventId, events]);
+  }, [selectedEventId, events, mapZoom]);
 
   const handleSelectLocalMode = useCallback(() => {
     onlineProbeSeqRef.current += 1;
@@ -641,6 +750,9 @@ export default function SeismicMap({
   }, [onlineConfig, isBrowserOnline]);
 
   const handleResetSouthAmerica = useCallback(() => {
+    if (selectedCountryAdm0Ref.current) {
+      onSelectCountryRef.current?.(null);
+    }
     mapRef.current?.setView(SOUTH_AMERICA_CENTER, SOUTH_AMERICA_ZOOM, { animate: true });
   }, []);
 
@@ -745,12 +857,6 @@ export default function SeismicMap({
         </span>
       </div>
 
-      {!onlineConfig.configured && (
-        <div className="map-notice info" role="status">
-          {onlineConfig.reason}
-        </div>
-      )}
-
       {onlineStatusNote && (
         <div className="map-notice" role="status">
           {onlineStatusNote}
@@ -785,28 +891,28 @@ export default function SeismicMap({
         {colorMode === "depth" ? (
           <div className="legend-items">
             <span className="legend-item">
-              <span className="legend-swatch" style={{ background: "#c84b31" }} /> Superficial (&lt; 70 km)
+              <span className="legend-swatch" style={{ background: "#d95f02" }} /> Superficial (&lt; 70 km)
             </span>
             <span className="legend-item">
-              <span className="legend-swatch" style={{ background: "#d48a1f" }} /> Intermedia (70–300 km)
+              <span className="legend-swatch" style={{ background: "#2563eb" }} /> Intermedia (70–300 km)
             </span>
             <span className="legend-item">
-              <span className="legend-swatch" style={{ background: "#1e6091" }} /> Profunda (≥ 300 km)
+              <span className="legend-swatch" style={{ background: "#6d28d9" }} /> Profunda (≥ 300 km)
             </span>
           </div>
         ) : (
           <div className="legend-items">
             <span className="legend-item">
-              <span className="legend-swatch" style={{ background: "#0b6e79" }} /> M 4.5–4.9
+              <span className="legend-swatch" style={{ background: "#0f766e" }} /> M 4.5–4.9
             </span>
             <span className="legend-item">
-              <span className="legend-swatch" style={{ background: "#d48a1f" }} /> M 5.0–5.9
+              <span className="legend-swatch" style={{ background: "#d97706" }} /> M 5.0–5.9
             </span>
             <span className="legend-item">
-              <span className="legend-swatch" style={{ background: "#c84b31" }} /> M 6.0–6.9
+              <span className="legend-swatch" style={{ background: "#d95f02" }} /> M 6.0–6.9
             </span>
             <span className="legend-item">
-              <span className="legend-swatch" style={{ background: "#7f1d1d" }} /> M ≥ 7.0
+              <span className="legend-swatch" style={{ background: "#9b0d3d" }} /> M ≥ 7.0
             </span>
           </div>
         )}

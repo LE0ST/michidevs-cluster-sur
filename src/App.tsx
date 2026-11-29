@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import type { AppView, FilterState, LabDatasetSelection, LoadedCatalogBundle } from "./types/app";
+import type { AppView, FilterState, GeoFilterSelection, LabDatasetSelection, LoadedCatalogBundle } from "./types/app";
 import { loadVerifiedCatalog } from "./data/catalogLoader";
 import { createCoordinatorAdapter } from "./coordinator/runtime";
 import { DEFAULT_FILTERS } from "./domain/analytics";
@@ -8,13 +8,18 @@ const ObservatoryView = lazy(() => import("./views/ObservatoryView"));
 const UnderstandView = lazy(() => import("./views/UnderstandView"));
 const ResilienceLabView = lazy(() => import("./views/ResilienceLabView"));
 
+const DEFAULT_GEO_SELECTION: GeoFilterSelection = { scope: "all" };
+
 export default function App() {
-  const [activeView, setActiveView] = useState<AppView>("observatorio");
+  const [activeView, setActiveView] = useState<AppView>("actividad");
   const [bundle, setBundle] = useState<LoadedCatalogBundle | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
+  const [geoSelection, setGeoSelection] = useState<GeoFilterSelection>(DEFAULT_GEO_SELECTION);
   const [labSelection, setLabSelection] = useState<LabDatasetSelection | null>(null);
   const [understandFocusEventId, setUnderstandFocusEventId] = useState<string | null>(null);
+  const [tectonicsFocusRequest, setTectonicsFocusRequest] = useState<{ readonly seq: number } | null>(null);
+  const [integrityDetailsOpen, setIntegrityDetailsOpen] = useState(false);
 
   const coordinatorRef = useRef<ReturnType<typeof createCoordinatorAdapter> | null>(null);
   if (!coordinatorRef.current) {
@@ -52,7 +57,7 @@ export default function App() {
 
   const handleSendToLab = (selection: LabDatasetSelection) => {
     setLabSelection(selection);
-    setActiveView("laboratorio");
+    setActiveView("ciencia");
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -66,6 +71,12 @@ export default function App() {
     });
   };
 
+  const navigateTo = (view: AppView) => {
+    setActiveView(view);
+    setIntegrityDetailsOpen(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   return (
     <div className="app-shell">
       <a href="#main-content" className="skip-link">
@@ -76,64 +87,94 @@ export default function App() {
         <div className="app-header-inner">
           <div className="brand-group">
             <div className="brand-mark" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round">
                 <polyline points="2 12 6 12 9 4 13 20 16 12 22 12" />
               </svg>
             </div>
             <div>
               <h1 className="brand-title">Clúster Sur</h1>
-              <p className="brand-subtitle">Observatorio Sísmico Verificable · MichiDevs</p>
+              <p className="brand-subtitle">La Tierra cuenta historias. Descúbrelas.</p>
             </div>
           </div>
 
-          <nav className="nav-tabs" aria-label="Vistas del observatorio">
+          <nav className="nav-tabs" aria-label="Secciones principales de Clúster Sur">
             <button
               type="button"
               className="nav-tab"
-              aria-current={activeView === "observatorio" ? "page" : undefined}
-              onClick={() => setActiveView("observatorio")}
+              aria-current={activeView === "actividad" ? "page" : undefined}
+              onClick={() => navigateTo("actividad")}
             >
-              <span className="nav-step">01</span>
-              Observar
+              Actividad sísmica
             </button>
             <button
               type="button"
               className="nav-tab"
-              aria-current={activeView === "comprender" ? "page" : undefined}
-              onClick={() => setActiveView("comprender")}
+              aria-current={activeView === "curiosos" ? "page" : undefined}
+              onClick={() => navigateTo("curiosos")}
             >
-              <span className="nav-step">02</span>
-              Comprender
+              Datos curiosos
             </button>
             <button
               type="button"
               className="nav-tab"
-              aria-current={activeView === "laboratorio" ? "page" : undefined}
-              onClick={() => setActiveView("laboratorio")}
+              aria-current={activeView === "preparate" ? "page" : undefined}
+              onClick={() => navigateTo("preparate")}
             >
-              <span className="nav-step">03</span>
-              Verificar
+              Prepárate
+            </button>
+            <button
+              type="button"
+              className="nav-tab"
+              aria-current={activeView === "ciencia" ? "page" : undefined}
+              onClick={() => navigateTo("ciencia")}
+            >
+              Ciencia verificable
             </button>
           </nav>
 
-          <div
-            className={`integrity-pill ${loadError ? "error" : ""}`}
-            role="status"
-            aria-live="polite"
-          >
-            <span className="integrity-dot" aria-hidden="true" />
-            {loadError ? (
-              <span>Error de integridad</span>
-            ) : bundle ? (
-              <span className="mono">SHA-256 OK · {bundle.events.length} eventos</span>
-            ) : (
-              <span>Verificando snapshot…</span>
+          <div className="integrity-pill-detail">
+            <button
+              type="button"
+              className={`integrity-pill ${loadError ? "error" : ""}`}
+              aria-expanded={integrityDetailsOpen}
+              aria-label={
+                loadError
+                  ? "Error de integridad del catálogo"
+                  : bundle
+                    ? `Integridad verificada: SHA-256 OK · ${bundle.events.length} eventos`
+                    : "Verificando catálogo sísmico"
+              }
+              onClick={() => setIntegrityDetailsOpen((prev) => !prev)}
+            >
+              <span className="integrity-dot" aria-hidden="true" />
+              {loadError ? (
+                <span>Error de integridad</span>
+              ) : bundle ? (
+                <span>{bundle.events.length.toLocaleString("es-ES")} sismos verificados</span>
+              ) : (
+                <span>Verificando datos…</span>
+              )}
+            </button>
+
+            {integrityDetailsOpen && bundle && (
+              <div className="integrity-popover" role="region" aria-label="Detalle de verificación SHA-256">
+                <strong>Integridad científica verificada (SHA-256 OK)</strong>
+                <p style={{ margin: "0.35rem 0 0" }}>
+                  Catálogo histórico completo (<span className="mono">{bundle.events.length}</span> eventos,{" "}
+                  <span className="mono">2025-01-01</span> a <span className="mono">2026-11-26 UTC</span>) validado al
+                  cargar contra <span className="mono">manifest.json</span>.
+                </p>
+              </div>
             )}
           </div>
         </div>
       </header>
 
-      <main id="main-content" className="app-main" tabIndex={-1}>
+      <main
+        id="main-content"
+        className={`app-main ${activeView === "actividad" ? "is-map-first" : ""}`}
+        tabIndex={-1}
+      >
         {loadError && (
           <section className="status-banner error" role="alert">
             <h2>No se pudo verificar el catálogo sísmico</h2>
@@ -143,38 +184,52 @@ export default function App() {
 
         {!loadError && !bundle && (
           <section className="status-banner" role="status">
-            <p>Cargando y verificando bytes SHA-256 de events.json y reference.json…</p>
+            <p>Cargando y verificando integridad del catálogo histórico USGS ComCat…</p>
           </section>
         )}
 
         {bundle && (
           <Suspense fallback={<section className="status-banner">Cargando módulo…</section>}>
-            {activeView === "observatorio" && (
+            {activeView === "actividad" && (
               <ObservatoryView
                 bundle={bundle}
                 filters={filters}
+                geoSelection={geoSelection}
                 onChangeFilters={setFilters}
+                onChangeGeoSelection={setGeoSelection}
                 onSendToLab={handleSendToLab}
+                tectonicsFocusRequest={tectonicsFocusRequest}
+                onConsumeTectonicsFocus={() => setTectonicsFocusRequest(null)}
                 onCompareInUnderstand={(eventId) => {
                   setUnderstandFocusEventId(eventId);
-                  setActiveView("comprender");
-                  window.scrollTo({ top: 0, behavior: "smooth" });
+                  navigateTo("curiosos");
                 }}
               />
             )}
 
-            {activeView === "comprender" && (
+            {activeView === "curiosos" && (
               <UnderstandView
                 bundle={bundle}
                 focusEventId={understandFocusEventId}
-                onGoToLab={() => {
-                  setActiveView("laboratorio");
-                  window.scrollTo({ top: 0, behavior: "smooth" });
+                sectionMode="curiosos"
+                onExploreTectonicsOnMap={() => {
+                  setTectonicsFocusRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1 }));
+                  navigateTo("actividad");
                 }}
+                onGoToLab={() => navigateTo("ciencia")}
               />
             )}
 
-            {activeView === "laboratorio" && labSelection && (
+            {activeView === "preparate" && (
+              <UnderstandView
+                bundle={bundle}
+                focusEventId={understandFocusEventId}
+                sectionMode="preparate"
+                onGoToLab={() => navigateTo("ciencia")}
+              />
+            )}
+
+            {activeView === "ciencia" && labSelection && (
               <ResilienceLabView
                 bundle={bundle}
                 selection={labSelection}
@@ -190,9 +245,9 @@ export default function App() {
         <div className="app-footer-inner">
           <div>
             <span className="disclaimer-tag">Datos históricos USGS ComCat (dominio público EE. UU.).</span>{" "}
-            Este observatorio es exclusivamente histórico: no predice terremotos ni emite alertas en tiempo real.
+            Atlas exclusivamente histórico y educativo: no predice terremotos ni emite alertas en tiempo real.
           </div>
-          <span className="mono">CoAfina 2026 · Reto 01 Clúster Sur · Licencia MIT</span>
+          <span className="mono">CoAfina 2026 · MichiDevs · Código MIT</span>
         </div>
 
         {bundle && (

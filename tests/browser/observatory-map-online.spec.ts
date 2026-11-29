@@ -85,7 +85,7 @@ test.describe("CARTO Basemaps autenticado (simulado) · subruta Pages, errores y
 
     await page.setViewportSize({ width: 1440, height: 960 });
     await page.goto(baseURL!);
-    await expect(page.locator(".integrity-pill")).toContainText("SHA-256 OK · 1901 eventos", { timeout: 20000 });
+    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos verificados/, { timeout: 20000 });
     await expect(page.locator(".map-country-label", { hasText: "Perú" })).toBeVisible();
 
     const localBtn = page.getByRole("button", { name: "Mapa local" });
