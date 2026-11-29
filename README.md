@@ -14,8 +14,8 @@ Observatorio sísmico histórico y laboratorio de recuperación de tareas para e
 - **M0.1:** contratos, seguridad del protocolo y CI, fusionado en main.
 - **M1:** motor científico TypeScript, paridad con Python, canonicalización y SHA-256.
 - **M2:** dos Workers físicos, checkpoint, terminación real, reasignación, reducción y verificación final.
-- **React:** exploración del catálogo, laboratorio de recuperación y diagnóstico manual PING/PONG. La corrida del catálogo completo coteja la referencia Python. Las selecciones filtradas tienen una referencia secuencial propia.
-- **Pendiente:** revisión visual y de accesibilidad, y cierre de la procedencia y las condiciones de redistribución de las capas tectónicas.
+- **React:** exploración del catálogo, cartografía base local verificada Natural Earth 50m (con capa online opcional CARTO bajo clave en entorno), laboratorio de recuperación y diagnóstico manual PING/PONG. La corrida del catálogo completo coteja la referencia Python. Las selecciones filtradas tienen una referencia secuencial propia.
+- **Licencias y avisos:** procedencia y licencia de las capas tectónicas cerradas mediante equivalencia verificada con el depósito oficial Zenodo `10.5281/zenodo.6586972` (CC BY 4.0), documentada en [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 El laboratorio React usa `createCoordinatorAdapter` con `seismic.worker.ts`. El banco independiente usa `SeismicCoordinator` con `catalog.worker.ts`. Comparten protocolo, validación de mensajes, canal y guarda de verificación. Cada corrida tiene un único coordinador. [Arquitectura](docs/ARCHITECTURE.md) · [Decisiones de integración](docs/DECISIONS.md)
 
@@ -27,6 +27,9 @@ El banco M0.1 comprueba el canal y el cierre físico con casos controlados. El b
 
 ## Reutilización y licencias
 
-El código propio se distribuye bajo la [licencia MIT](LICENSE). Para los datos se mantienen las condiciones de cada fuente. USGS solicita crédito por sus productos y distingue el material producido por USGS de las contribuciones de terceros. [Política de USGS](https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits).
+El código propio se distribuye bajo la [licencia MIT](LICENSE). Los conjuntos de datos, cartografía y dependencias conservan las condiciones de sus respectivas fuentes (detalle completo en [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)):
 
-Las capas incorporan recortes del modelo de Hasterok et al. (2022). El repositorio fuente identifica GPL-3.0. Falta identificar la revisión exacta de los archivos utilizados y los avisos que correspondan a esos derivados. No publicar esas capas hasta cerrar la trazabilidad. [Repositorio de los autores](https://github.com/dhasterok/global_tectonics).
+- **Catálogo sísmico:** USGS ComCat (dominio público en EE. UU.), con crédito a USGS y a las redes contribuyentes ([Política de USGS](https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits)).
+- **Cartografía base local:** Natural Earth 50m Vector (`public/basemap/*`), dominio público ([Términos de Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/)).
+- **Capas tectónicas derivadas (`data/plates.geojson` y `data/boundaries.geojson`):** Hasterok et al. (2022), acreditadas bajo **CC BY 4.0** mediante equivalencia verificada byte a byte y por vértices frente al depósito oficial en [Zenodo `10.5281/zenodo.6586972`](https://doi.org/10.5281/zenodo.6586972) (recorte regional Américas/Pacífico conservando atributos originales).
+- **Cartografía online opcional:** teselas CARTO / `© OpenStreetMap contributors`, activables únicamente bajo demanda con `VITE_CARTO_API_KEY` o `VITE_ONLINE_TILE_URL` y sin redistribución en el repositorio.

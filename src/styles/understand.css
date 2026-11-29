@@ -412,8 +412,120 @@
   color: var(--ink-secondary);
 }
 
+.focus-event-banner {
+  margin: 0.3rem 0;
+  padding: 0.32rem 0.6rem;
+  border-radius: var(--radius-sm);
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary-hover);
+  font-size: 0.82rem;
+  display: inline-block;
+}
+
+.concepts-grid,
+.econ-kpi-grid,
+.safety-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.concept-card,
+.econ-kpi-card,
+.safety-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 0.9rem;
+  background: #fafcfd;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.concept-card h4,
+.safety-card h4 {
+  margin: 0;
+  font-size: 0.94rem;
+}
+
+.concept-card p,
+.econ-detail {
+  margin: 0;
+  font-size: 0.83rem;
+  color: var(--ink-secondary);
+}
+
+.econ-kpi-card.accent {
+  border-color: var(--accent-primary);
+  background: #f2f9fa;
+}
+
+.econ-value {
+  font-size: 1.45rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+  line-height: 1.15;
+}
+
+.econ-sub {
+  font-size: 0.76rem;
+  color: var(--accent-primary);
+  font-weight: 600;
+}
+
+.econ-disclaimer {
+  margin: 0;
+  font-size: 0.83rem;
+  color: var(--ink-secondary);
+}
+
+.safety-card {
+  border-top: 3px solid var(--accent-primary);
+}
+
+.safety-card.safety-before {
+  border-top-color: #0b6e79;
+}
+
+.safety-card.safety-during {
+  border-top-color: #c84b31;
+}
+
+.safety-card.safety-after {
+  border-top-color: #1e6091;
+}
+
+.safety-badge {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--accent-primary);
+}
+
+.safety-during .safety-badge {
+  color: #b4232c;
+}
+
+.safety-after .safety-badge {
+  color: #1e6091;
+}
+
+.safety-card ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.83rem;
+  color: var(--ink-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
 @media (max-width: 960px) {
   .curiosities-grid,
+  .concepts-grid,
+  .econ-kpi-grid,
+  .safety-grid,
   .comparator-selectors,
   .comparator-result-grid,
   .depth-tabs,

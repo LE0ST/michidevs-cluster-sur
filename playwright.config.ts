@@ -22,9 +22,14 @@ export default defineConfig({
     })),
     ...appTargets.map(({ name, port, path }) => ({
       name,
-      testMatch: /react-lab-liveness\.spec\.ts$/,
+      testMatch: /(?:react-lab-liveness|observatory-map)\.spec\.ts$/,
       use: { baseURL: "http://127.0.0.1:" + port + path },
     })),
+    {
+      name: "app-online",
+      testMatch: /observatory-map-online\.spec\.ts$/,
+      use: { baseURL: "http://127.0.0.1:4179/michidevs-cluster-sur/" },
+    },
   ],
   webServer: [
     ...engineTargets.map(({ name, port, path }) => {
@@ -56,5 +61,14 @@ export default defineConfig({
       url: "http://127.0.0.1:" + port + path,
       env: { VITE_BASE_PATH: path },
     })),
+    {
+      command:
+        "npm exec -- vite build --outDir dist/app-online --base /michidevs-cluster-sur/ && npm exec -- vite preview --outDir dist/app-online --base /michidevs-cluster-sur/ --host 127.0.0.1 --strictPort --port 4179 --bypass-lock",
+      url: "http://127.0.0.1:4179/michidevs-cluster-sur/",
+      env: {
+        VITE_BASE_PATH: "/michidevs-cluster-sur/",
+        VITE_CARTO_API_KEY: "mock-playwright-carto-key",
+      },
+    },
   ],
 });

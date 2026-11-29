@@ -42,7 +42,12 @@ jobs:
       - name: Build production bundle for GitHub Pages
         env:
           VITE_BASE_PATH: /${{ github.event.repository.name }}/
-        run: npm run build
+          VITE_CARTO_API_KEY: ${{ secrets.VITE_CARTO_API_KEY }}
+        run: |
+          if [ -z "${VITE_CARTO_API_KEY}" ]; then
+            echo "::warning::VITE_CARTO_API_KEY no está configurada; el build se compilará en modo offline-first (Natural Earth 50m)."
+          fi
+          npm run build
 
       - name: Verify snapshot assets in dist/data
         run: |
