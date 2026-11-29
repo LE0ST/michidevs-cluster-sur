@@ -155,7 +155,7 @@ export function buildObservatorySummary(events: readonly SeismicEvent[]): Observ
       tag: "Frecuencia temporal",
       headline: `Pico mensual en ${formatMonthLabel(peakMonth)}`,
       metric: `${peakMonthCount} eventos (${((peakMonthCount / events.length) * 100).toFixed(1)}%)`,
-      detail: `Máxima concentración mensual registrada dentro de la muestra activa (n = ${events.length.toLocaleString("es-ES")}).`,
+      detail: `Máxima concentración mensual registrada entre los ${events.length.toLocaleString("es-ES")} sismos de la selección.`,
     },
     {
       id: "max-event",
@@ -177,7 +177,7 @@ export function buildObservatorySummary(events: readonly SeismicEvent[]): Observ
       tag: "Distribución de magnitudes",
       headline: `Concentración principal en la banda M ${dominantMagBin}`,
       metric: `${dominantMagPct.toFixed(1)}% (${dominantMagCount.toLocaleString("es-ES")} eventos)`,
-      detail: `Los eventos de magnitud M ≥ 6.0 suman ${strongCount} registros (${strongPct.toFixed(2)}% de n = ${events.length.toLocaleString("es-ES")}), reflejando la disminución rápida de frecuencia a mayor magnitud.`,
+      detail: `Los eventos de magnitud M ≥ 6.0 suman ${strongCount} registros (${strongPct.toFixed(2)}% de los ${events.length.toLocaleString("es-ES")} sismos seleccionados), reflejando la disminución rápida de frecuencia a mayor magnitud.`,
     },
   ];
 

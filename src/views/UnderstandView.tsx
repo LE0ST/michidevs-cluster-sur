@@ -83,7 +83,7 @@ export default function UnderstandView({
               <span className="eyebrow">03 · PREPÁRATE ANTE UN SISMO</span>
               <h2 className="obs-title">Qué hacer antes, durante y después — y qué poner en tu mochila</h2>
               <p className="panel-subtitle">
-                Guía práctica de prevención ciudadana basada en fuentes oficiales de INDECI y contexto del IGP (Perú).
+                Guía práctica de preparación con referencias internacionales y recursos oficiales de Perú.
               </p>
             </div>
             <nav className="edu-anchor-bar" aria-label="Atajos de preparación">

@@ -145,7 +145,8 @@ function SpaghettiSideSvg({
               return (
                 <g key={idx} transform={`translate(${px}, ${py})`}>
                   <rect x="0" y="0" width="20" height="24" rx="3" fill="#ffe4d6" stroke="#b9114a" strokeWidth="1.3" />
-                  <rect x="3" y="4" width="14" height="14" rx="2" fill="#f59e0b" />
+                  <rect x="3" y="3" width="14" height="16" rx="2" fill="#fff6dc" />
+                  {[5, 7, 9, 11, 13, 15].map((x) => <line key={x} x1={x} y1="4" x2={x} y2="18" stroke="#d99b20" strokeWidth="1.3" />)}
                   <rect x="4" y="10" width="12" height="5" rx="1" fill="#101b2d" />
                 </g>
               );
@@ -426,9 +427,7 @@ export default function EnergyComparator({ events, focusEventId = null }: Energy
           </svg>
           {result.circleRadii.clamped && (
             <p className="clamp-disclosure" role="note">
-              Aviso visual: por debajo de 4 px el círculo menor sería invisible, así que fijamos un mínimo de{" "}
-              <span className="mono">{result.circleRadii.minVisibleRadiusPx} px</span> para no perderlo de vista; guíate
-              por la cifra exacta de energía.
+              El círculo menor tiene un tamaño mínimo para que puedas verlo. Consulta la cifra de energía para comparar.
             </p>
           )}
         </div>
@@ -466,7 +465,7 @@ export default function EnergyComparator({ events, focusEventId = null }: Energy
       <div className="spaghetti-analogy-panel" aria-label="Analogía visual Pasta Quake de IRIS y USGS">
         <div className="edu-subpanel-head">
           <h4>Analogía de los espaguetis (Pasta Quake · IRIS / USGS)</h4>
-          <span className="method-badge">Representa energía focal, no amplitud</span>
+          <span className="method-badge">Energía liberada</span>
         </div>
         <div className="spaghetti-pair">
           <SpaghettiSideSvg

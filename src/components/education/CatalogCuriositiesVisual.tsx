@@ -57,7 +57,7 @@ export default function CatalogCuriositiesVisual({ events }: CatalogCuriositiesV
             ¿La Tierra tiembla al mismo ritmo todos los meses?
           </h3>
           <p className="edu-card-lead">
-            Explora la distribución mensual observada en el catálogo USGS ComCat (M ≥ 4.5). Haz clic en cualquier mes
+            Explora la distribución mensual observada en el catálogo USGS ComCat (M ≥ 4.5). Noviembre de 2026 es un mes incompleto. Haz clic en cualquier mes
             para ver su conteo exacto y el evento máximo de ese período.
           </p>
         </div>

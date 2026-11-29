@@ -66,7 +66,7 @@ test.describe("Observatorio · Cartografía local Natural Earth, Leaflet estable
     });
 
     await page.goto(baseURL!);
-    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos verificados/, { timeout: 20000 });
+    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos registrados/, { timeout: 20000 });
     await page.locator(".integrity-pill").click();
     await expect(page.locator(".integrity-popover")).toContainText("SHA-256 OK");
     await page.locator(".integrity-pill").click();
@@ -217,7 +217,7 @@ test.describe("Observatorio · Cartografía local Natural Earth, Leaflet estable
     // Pasar el evento seleccionado a Datos curiosos y luego comprobar Prepárate (INDECI).
     await page.getByRole("button", { name: /Comparar energía/i }).click();
     await expect(page.locator(".focus-event-banner")).toBeVisible();
-    await expect(page.getByRole("heading", { name: /Terremoto de Pisco \(2007/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Cuando la Tierra transforma una ciudad/i })).toBeVisible();
     await expect(page.locator("body")).toContainText("S/. 3,186.7 M");
     await expect(page.locator("body")).toContainText("S/. 791.2 M");
 
@@ -244,7 +244,7 @@ test.describe("Observatorio · Cartografía local Natural Earth, Leaflet estable
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(baseURL!);
-    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos verificados/, { timeout: 20000 });
+    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos registrados/, { timeout: 20000 });
     await expect(page.locator(".leaflet-host")).toHaveClass(/leaflet-container/);
 
     const assertAllViewports = async (phase: "inicial" | "paneles-abiertos", allowStageAbove = false) => {
@@ -318,7 +318,7 @@ test.describe("Observatorio · Cartografía local Natural Earth, Leaflet estable
   }) => {
     await page.setViewportSize({ width: 1440, height: 960 });
     await page.goto(baseURL!);
-    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos verificados/, { timeout: 20000 });
+    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos registrados/, { timeout: 20000 });
 
     const countrySelect = page.locator("#country-filter-select");
     await expect(countrySelect.locator('option[value="PER"]')).toHaveCount(1, { timeout: 10000 });
@@ -372,7 +372,7 @@ test.describe("Observatorio · Cartografía local Natural Earth, Leaflet estable
     });
 
     await page.goto(baseURL!);
-    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos verificados/, { timeout: 20000 });
+    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos registrados/, { timeout: 20000 });
     await expect(page.locator(".leaflet-basemapLand-pane path").first()).toBeVisible();
     const loadsBeforeFilter = basemapLoads;
     expect(loadsBeforeFilter).toBe(1);

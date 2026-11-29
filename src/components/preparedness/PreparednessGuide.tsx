@@ -29,13 +29,12 @@ function PhaseIllustration({ phase }: { readonly phase: "before" | "during" | "a
 
       {phase === "during" && (
         <g>
-          {/* Persona protegida cubriendo cabeza y cuello junto a columna segura + ventana tachada + SMS/119 */}
-          <rect x="20" y="20" width="18" height="76" rx="3" fill="#101b2d" />
-          <circle cx="52" cy="64" r="7.5" fill="#ff706f" />
-          <path d="M42 94 V76 C42 70 62 70 62 76 V94" fill="#b9114a" />
-          <path d="M43 72 L47 58 L57 58 L61 72" fill="none" stroke="#101b2d" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-          <text x="54" y="29" textAnchor="start" fill="#0f766e" fontSize="8.5" fontWeight="800">
-            Zona segura
+          {/* Persona protegida bajo una mesa firme */}
+          <path d="M18 58 H94 M24 58 V94 M88 58 V94" fill="none" stroke="#101b2d" strokeWidth="4" />
+          <circle cx="53" cy="72" r="7" fill="#ff706f" />
+          <path d="M43 94 Q44 80 55 80 Q66 80 70 94" fill="#b9114a" stroke="#101b2d" strokeWidth="2" />
+          <text x="56" y="29" textAnchor="middle" fill="#0f766e" fontSize="6" fontWeight="800">
+            Agáchate, cúbrete y sujétate
           </text>
           <rect x="108" y="28" width="44" height="36" rx="4" fill="#dbeafe" stroke="#475569" strokeWidth="1.8" />
           <line x1="108" y1="28" x2="152" y2="64" stroke="#b91c1c" strokeWidth="2.4" />
@@ -49,7 +48,7 @@ function PhaseIllustration({ phase }: { readonly phase: "before" | "during" | "a
           <circle cx="209" cy="49" r="3" fill="#ffc4a3" />
           <circle cx="223" cy="49" r="3" fill="#ffc4a3" />
           <text x="209" y="82" textAnchor="middle" fill="#101b2d" fontSize="9.5" fontWeight="700">
-            SMS / Voz 119
+            Mensajes de texto
           </text>
         </g>
       )}
@@ -84,13 +83,12 @@ export default function PreparednessGuide() {
     <section id="prep-guia" className="panel edu-story-card" aria-labelledby={headingId}>
       <div className="edu-card-header">
         <div>
-          <span className="edu-question-tag">Guía ciudadana · Fuentes oficiales Perú</span>
+          <span className="edu-question-tag">Guía ciudadana · Fuentes internacionales y locales</span>
           <h3 id={headingId} className="edu-card-title">
             Guía de preparación sísmica: Antes · Durante · Después
           </h3>
           <p className="edu-card-lead">
-            Acciones concretas basadas en las recomendaciones de INDECI y el contexto sismológico del IGP (Perú). Filtra
-            según dónde te encuentres para revisar qué priorizar.
+            Recomendaciones generales de IFRC y USGS y preparación comunitaria de UNESCO-IOC. Adapta tu plan a las indicaciones de las autoridades de tu país. INDECI, IGP y DHN son referencias específicas del Perú.
           </p>
         </div>
 
@@ -133,30 +131,27 @@ export default function PreparednessGuide() {
       <div className="prep-three-grid">
         {/* 1. ANTES */}
         <article id="prep-antes" className="prep-phase-card phase-before" aria-labelledby="prep-before-h">
-          <PhaseIllustration phase="before" />
+          <figure className="editorial-photo prep-photo"><img src={`${import.meta.env.BASE_URL}editorial/mochila.webp`} loading="lazy" alt="Mochila y suministros de emergencia, incluidos agua, radio y linterna" /><figcaption>Ejemplo de suministros · Cruz Roja / FEMA · <a href="https://commons.wikimedia.org/wiki/File:FEMA_-_37174_-_Emergency_Preparedness_%22ready_to_go%22_kit..jpg">Fuente</a></figcaption></figure>
           <div className="prep-phase-badge">1 · Antes del sismo</div>
           <h4 id="prep-before-h">Prepara tu espacio y tu plan</h4>
           <ul className="prep-action-list">
             {showContext("interiors") && (
               <li>
-                <strong>Interiores:</strong> identifica zonas seguras internas (columnas, vigas), asegura muebles altos y
-                verifica con un ingeniero el estado estructural de tu vivienda.
+                <strong>Interiores:</strong> ubica lugares seguros lejos de ventanas y asegura los muebles altos.
               </li>
             )}
             {showContext("exteriors") && (
               <li>
-                <strong>Exteriores:</strong> acuerda con tu familia puntos de reunión despejados en parques o zonas
-                seguras externas y participa en simulacros vecinales.
+                <strong>Exteriores:</strong> acuerda un punto de reunión despejado y practica el plan familiar.
               </li>
             )}
             {showContext("coast") && (
               <li>
-                <strong>Zona costera:</strong> ubica de antemano las rutas de evacuación vertical o hacia partes altas
-                señalizadas en tu distrito.
+                <strong>Zona costera:</strong> identifica las rutas señalizadas hacia zonas altas.
               </li>
             )}
             <li>
-              <strong>Plan familiar:</strong> ten lista la mochila de emergencia (~8 kg para 24 horas) en un punto visible.
+              <strong>Plan familiar:</strong> ten lista la mochila de emergencia en un punto visible, de acuerdo con las recomendaciones de tu localidad.
             </li>
           </ul>
           <details className="prep-extra-details">
@@ -170,24 +165,21 @@ export default function PreparednessGuide() {
 
         {/* 2. DURANTE */}
         <article id="prep-durante" className="prep-phase-card phase-during" aria-labelledby="prep-during-h">
-          <PhaseIllustration phase="during" />
+          <figure className="editorial-photo prep-photo"><img src={`${import.meta.env.BASE_URL}editorial/simulacro.webp`} loading="lazy" alt="Participante de un simulacro sísmico protegida bajo un escritorio" /><figcaption>Simulacro Great ShakeOut, 2019 · Oregon DOT · <a href="https://commons.wikimedia.org/wiki/File:Drop_cover_and_hold_(48914621658).jpg">CC BY 2.0, recortada y optimizada</a></figcaption></figure>
           <div className="prep-phase-badge">2 · Durante el sismo</div>
           <h4 id="prep-during-h">Protégete con calma donde estés</h4>
           <ul className="prep-action-list">
             <li>
-              <strong>Mantén la calma:</strong> evita correr desesperadamente y sigue el plan ensayado.
+              <strong>Mantén la calma:</strong> mantén la calma y sigue tu plan.
             </li>
             {showContext("interiors") && (
               <li>
-                <strong>Interiores:</strong> aléjate de ventanas, vidrios y objetos que puedan caer; si no sales pronto a
-                zona segura, ubícate junto a una columna o muro estructural protegiendo cabeza y cuello, y{" "}
-                <strong>no uses ascensores</strong>.
+                <strong>Interiores:</strong> aléjate de ventanas, vidrios y objetos que puedan caer; agáchate, cúbrete bajo una mesa firme y sujétate hasta que termine la sacudida. Si no hay mesa, protege cabeza y cuello junto a una pared interior, lejos de ventanas. Sigue las instrucciones locales y <strong>no uses ascensores</strong>.
               </li>
             )}
             {showContext("exteriors") && (
               <li>
-                <strong>Exteriores:</strong> aléjate de fachadas, postes eléctricos, cables y muros inestables hacia un
-                espacio abierto.
+                <strong>Exteriores:</strong> ve a un espacio abierto, lejos de edificios, postes y cables.
               </li>
             )}
             <li>
@@ -221,7 +213,7 @@ export default function PreparednessGuide() {
                 <strong>Zona costera:</strong> si estás cerca del mar y sentiste un sismo fuerte (que dificulte
                 mantenerte en pie) o prolongado, <strong>aléjate hacia zonas altas</strong> (evacúa de inmediato o
                 busca evacuación vertical si no es posible) sin esperar alerta oficial, y no regreses hasta que las
-                autoridades (DHN / INDECI) cancelen la alerta.
+                autoridades competentes de tu país indiquen que es seguro. En Perú, consulta a la DHN e INDECI.
               </li>
             )}
             {showContext("exteriors") && (
@@ -246,15 +238,17 @@ export default function PreparednessGuide() {
 
       {/* Teléfonos oficiales claramente etiquetados por país + exención explícita */}
       <div className="prep-official-box">
-        <div className="prep-phones-strip">
-          <span className="prep-country-tag">Teléfonos de emergencia (Perú)</span>
-          <span className="mono"><strong>Bomberos 116</strong></span>
-          <span className="mono"><strong>SAMU 106</strong></span>
-          <span className="mono"><strong>Policía Nacional 105</strong></span>
-          <span className="mono"><strong>Mensajería de voz 119</strong></span>
-          <span className="mono"><strong>Cruz Roja (01) 2660481</strong></span>
-        </div>
+        <details className="prep-phones-strip">
+          <summary className="prep-country-tag">Recursos locales — Perú</summary>
+          <p>Los números de emergencia y protocolos oficiales varían según el país.</p>
+          <div className="mono"><strong>Bomberos 116</strong></div>
+          <div className="mono"><strong>SAMU 106</strong></div>
+          <div className="mono"><strong>Policía Nacional 105</strong></div>
+          <div className="mono"><strong>Mensajería de voz 119</strong></div>
+          <div className="mono"><strong>Cruz Roja (01) 2660481</strong></div>
+        </details>
 
+        <p>Referencias internacionales: <a href="https://www.ifrc.org/es/document/terremotos-mensajes-clave" target="_blank" rel="noreferrer noopener">IFRC · Terremotos</a> · <a href="https://tsunami.ioc.unesco.org/en/tsunami-ready" target="_blank" rel="noreferrer noopener">UNESCO-IOC · Tsunami Ready</a> · <a href="https://www.usgs.gov/faqs/what-should-i-do-during-earthquake" target="_blank" rel="noreferrer noopener">USGS · Durante un terremoto</a>. En Perú, consulta también a la <a href="https://www.dhn.mil.pe/" target="_blank" rel="noreferrer noopener">DHN</a>.</p>
         <p className="edu-caveat-inline">
           <strong>Aviso institucional importante:</strong> Clúster Sur es una plataforma educativa e informativa basada
           en datos históricos; <strong>no es una autoridad oficial de emergencias</strong>, no reemplaza a INDECI ni al

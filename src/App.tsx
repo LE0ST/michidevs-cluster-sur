@@ -93,6 +93,7 @@ export default function App() {
             </div>
             <div>
               <h1 className="brand-title">Clúster Sur</h1>
+              <p className="brand-subtitle">Atlas sísmico interactivo de América Latina</p>
               <p className="brand-subtitle">La Tierra cuenta historias. Descúbrelas.</p>
             </div>
           </div>
@@ -150,7 +151,7 @@ export default function App() {
               {loadError ? (
                 <span>Error de integridad</span>
               ) : bundle ? (
-                <span>{bundle.events.length.toLocaleString("es-ES")} sismos verificados</span>
+                <span>{bundle.events.length.toLocaleString("es-ES")} sismos registrados</span>
               ) : (
                 <span>Verificando datos…</span>
               )}

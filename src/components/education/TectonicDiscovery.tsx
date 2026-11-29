@@ -54,6 +54,11 @@ export default function TectonicDiscovery({ onExploreTectonicsOnMap }: TectonicD
         </button>
       </div>
 
+      <figure className="editorial-photo tectonic-reference">
+        <img src={`${import.meta.env.BASE_URL}editorial/subduccion.webp`} loading="lazy" alt="Corte científico de una zona de subducción, con una placa que desciende bajo otra" />
+        <figcaption>Perfil esquemático de subducción · <a href="https://www.usgs.gov/media/images/subduction-zone-graphic">USGS, dominio público</a></figcaption>
+      </figure>
+
       <div className="tectonic-stage-grid">
         <div className="tectonic-svg-wrap">
           <svg

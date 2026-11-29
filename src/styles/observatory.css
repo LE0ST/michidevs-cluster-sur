@@ -424,6 +424,11 @@
   background: #d8e7f2;
 }
 
+/* La base vectorial local cambia de escala de inmediato para mantener alineadas sus capas. */
+.leaflet-stage.base-local .leaflet-zoom-anim .leaflet-zoom-animated {
+  transition-duration: 0s !important;
+}
+
 .leaflet-stage.base-online {
   background: #dbe6ed;
 }

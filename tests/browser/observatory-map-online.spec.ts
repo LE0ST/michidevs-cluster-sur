@@ -85,7 +85,7 @@ test.describe("CARTO Basemaps autenticado (simulado) · subruta Pages, errores y
 
     await page.setViewportSize({ width: 1440, height: 960 });
     await page.goto(baseURL!);
-    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos verificados/, { timeout: 20000 });
+    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos registrados/, { timeout: 20000 });
     await expect(page.locator(".map-country-label", { hasText: "Perú" })).toBeVisible();
 
     const localBtn = page.getByRole("button", { name: "Mapa local" });
@@ -118,7 +118,7 @@ test.describe("CARTO Basemaps autenticado (simulado) · subruta Pages, errores y
 
     // Activar CARTO y comprobar atribución visible y aviso explícito sin verificación visual (marca de agua HTTP 200 PNG).
     await onlineBtn.click();
-    await expect(page.locator(".map-base-pill")).toContainText("sin verificación visual", { timeout: 10000 });
+    await expect(page.locator(".map-base-pill")).toContainText("Mapa online", { timeout: 10000 });
     await expect(page.locator(".map-notice")).toContainText("sin verificación visual de contenido");
     await expect(page.locator(".leaflet-control-attribution")).toContainText("OpenStreetMap");
     await expect(page.locator(".leaflet-control-attribution")).toContainText("CARTO");
@@ -191,6 +191,6 @@ test.describe("CARTO Basemaps autenticado (simulado) · subruta Pages, errores y
     tileMode = "ok";
     await onlineBtn.click();
     await expect(onlineBtn).toHaveAttribute("aria-pressed", "true", { timeout: 10000 });
-    await expect(page.locator(".map-base-pill")).toContainText("sin verificación visual");
+    await expect(page.locator(".map-base-pill")).toContainText("Mapa online");
   });
 });

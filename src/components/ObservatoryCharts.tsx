@@ -114,8 +114,8 @@ export default function ObservatoryCharts({ aggregates }: ObservatoryChartsProps
       <article className="panel chart-panel chart-wide">
         <div className="panel-header">
           <div>
-            <h3 className="panel-title">Frecuencia mensual (UTC)</h3>
-            <p className="panel-subtitle">Conteo agrupado por YYYY-MM sobre la selección activa</p>
+            <h3 className="panel-title">¿Cuántos sismos ocurren cada mes?</h3>
+            <p className="panel-subtitle">Actividad sísmica durante el periodo seleccionado (UTC). Noviembre de 2026 está incompleto.</p>
           </div>
           <span className="mono chart-badge">{monthKeys.length} meses</span>
         </div>
@@ -127,10 +127,10 @@ export default function ObservatoryCharts({ aggregates }: ObservatoryChartsProps
       <article className="panel chart-panel">
         <div className="panel-header">
           <div>
-            <h3 className="panel-title">Histograma de magnitudes</h3>
-            <p className="panel-subtitle">Bandas del contrato científico v1.0</p>
+            <h3 className="panel-title">¿Qué magnitudes son más frecuentes?</h3>
+            <p className="panel-subtitle">Distribución de los sismos por magnitud</p>
           </div>
-          <span className="mono chart-badge">n = {aggregates.totalEvents}</span>
+          <span className="mono chart-badge">{aggregates.totalEvents.toLocaleString("es-ES")} sismos</span>
         </div>
         <div className="chart-canvas-wrap">
           <canvas ref={magCanvasRef} aria-label="Histograma de magnitudes" />

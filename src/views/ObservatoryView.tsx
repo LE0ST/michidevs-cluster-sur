@@ -1,3 +1,4 @@
+import { formatPlace } from "../domain/place";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import type {
   DatePreset,
@@ -624,7 +625,7 @@ export default function ObservatoryView({
             <div className="panel-header inspector-drawer-head">
               <div>
                 <h3 className="panel-title">Ficha del sismo</h3>
-                <p className="panel-subtitle">Lectura clara + detalles técnicos USGS</p>
+                <p className="panel-subtitle">Sobre este sismo</p>
               </div>
               <button
                 type="button"
@@ -658,7 +659,7 @@ export default function ObservatoryView({
                   </span>
                 </div>
 
-                <h4 className="inspector-place">{selectedEvent.place ?? "Ubicación sin descripción"}</h4>
+                <h4 className="inspector-place">{formatPlace(selectedEvent.place)}</h4>
 
                 <p className="inspector-human-date">{formatHumanUtcDate(selectedEvent.timeUtc)}</p>
 
@@ -726,6 +727,10 @@ export default function ObservatoryView({
                 <details className="inspector-tech-details">
                   <summary>Detalles técnicos (USGS)</summary>
                   <dl className="inspector-dl">
+                    <div>
+                      <dt>Ubicación original USGS</dt>
+                      <dd>{selectedEvent.place ?? "Sin descripción"}</dd>
+                    </div>
                     <div>
                       <dt>Timestamp exacto (UTC)</dt>
                       <dd className="mono">{selectedEvent.timeUtc}</dd>
@@ -809,7 +814,7 @@ export default function ObservatoryView({
                   >
                     <span className="top-event-mag mono">M {ev.mag.toFixed(1)}</span>
                     <span className="top-event-info">
-                      <span className="top-event-place">{ev.place ?? ev.id}</span>
+                      <span className="top-event-place">{formatPlace(ev.place ?? ev.id)}</span>
                       <span className="top-event-meta mono">
                         {ev.timeUtc.slice(0, 10)} · {ev.depthKm.toFixed(0)} km
                       </span>
@@ -891,10 +896,10 @@ export default function ObservatoryView({
               <div>
                 <h3 className="panel-title">Lectura periodística de la selección actual</h3>
                 <p className="panel-subtitle">
-                  Hallazgos recalculados dinámicamente a partir de n = {summary.count.toLocaleString("es-ES")} eventos reales
+                  Hallazgos calculados a partir de {summary.count.toLocaleString("es-ES")} sismos registrados
                 </p>
               </div>
-              <span className="method-badge">Observación estadística · Sin inferencia causal</span>
+              <span className="method-badge">Sismos registrados durante el periodo seleccionado</span>
             </div>
 
             <div className="findings-grid">
