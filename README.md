@@ -110,3 +110,5 @@ El código fuente propio se distribuye bajo la [licencia MIT](LICENSE). Los dato
 - **Solo datos históricos:** Clúster Sur es un observatorio histórico y herramienta educativa; **no predice terremotos, no emite alertas tempranas ni sustituye a autoridades oficiales** como INDECI o IGP.
 - **Alcance del laboratorio:** la recuperación distribuida se demuestra en navegador mediante **dos Web Workers reales** y terminación explícita (`worker.terminate()`), sin heartbeat automático multinodo.
 - **Referencia SHA-256:** la coincidencia de `recordsHash` y `aggregatesHash` demuestra integridad interna frente al snapshot independiente `reference.json` generado en Python (`build_reference.py`), pero no constituye firma criptográfica externa emitida por el USGS.
+
+- Vídeo: https://youtu.be/xhe3w4JDECM 
