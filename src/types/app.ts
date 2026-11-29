@@ -17,7 +17,12 @@ export type {
   WorkerProbePhase,
 };
 
-export type AppView = "observatorio" | "comprender" | "laboratorio";
+export type AppView = "actividad" | "curiosos" | "preparate" | "ciencia";
+
+export type GeoFilterSelection =
+  | { readonly scope: "all" }
+  | { readonly scope: "country"; readonly adm0: string; readonly includeCoastal200km: boolean }
+  | { readonly scope: "outside_200km" };
 
 export interface CatalogManifest {
   readonly schemaVersion: "1.0";

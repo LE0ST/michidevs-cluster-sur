@@ -1,7 +1,936 @@
 .understand-layout {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 1.05rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.edu-hero-banner {
+  background: linear-gradient(135deg, #fff8f5 0%, #fff1eb 100%);
+  border-left: 4px solid var(--accent-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.edu-anchor-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.edu-story-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.edu-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem 1rem;
+}
+
+.edu-question-tag {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.73rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent-primary);
+  margin-bottom: 0.2rem;
+}
+
+.edu-card-title {
+  margin: 0 0 0.25rem;
+  font-size: 1.18rem;
+  line-height: 1.25;
+  color: var(--ink-primary);
+}
+
+.edu-card-lead {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--ink-secondary);
+  max-width: 72ch;
+}
+
+.edu-preset-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.focus-tag {
+  display: inline-block;
+  margin-right: 0.5rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #9b0d3d;
+}
+
+.comparator-dual-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.edu-control-box {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.edu-control-box.is-side-a {
+  border-top: 3px solid #b9114a;
+}
+
+.edu-control-box.is-side-b {
+  border-top: 3px solid #2563eb;
+}
+
+.edu-control-box input[type="range"] {
+  accent-color: var(--accent-primary);
+  width: 100%;
+}
+
+.edu-control-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.edu-slider-label {
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.edu-mag-readout {
+  font-size: 1.25rem;
+}
+
+.edu-real-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+}
+
+.edu-real-picker select {
+  width: 100%;
+  max-width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 0.42rem 0.55rem;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 0.82rem;
+}
+
+.edu-picked-meta {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--ink-secondary);
+}
+
+.comparator-visual-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 0.9rem;
+  align-items: stretch;
+}
+
+.area-circles-panel,
+.physics-readout-panel,
+.spaghetti-analogy-panel {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 0.9rem;
+  background: #fffdfb;
+  min-width: 0;
+}
+
+.edu-subpanel-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-secondary);
+  margin-bottom: 0.45rem;
+}
+
+.energy-area-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.clamp-disclosure {
+  margin: 0.45rem 0 0;
+  padding: 0.4rem 0.6rem;
+  border-radius: var(--radius-sm);
+  background: #fff2e8;
+  border: 1px solid #f7c7a3;
+  color: #7c2d12;
+  font-size: 0.76rem;
+}
+
+.energy-headline-plain {
+  margin: 0 0 0.75rem;
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.physics-separation-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin-bottom: 0.75rem;
+}
+
+.physics-stat {
+  padding: 0.65rem 0.75rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.physics-stat.energy-stat {
+  border-left: 3px solid #b9114a;
+}
+
+.physics-stat.amplitude-stat {
+  border-left: 3px solid #2563eb;
+}
+
+.physics-big {
+  font-size: 1.45rem;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+.physics-sub {
+  font-size: 0.75rem;
+  color: var(--ink-secondary);
+}
+
+.edu-caveat-inline {
+  margin: 0;
+  padding: 0.55rem 0.7rem;
+  border-radius: var(--radius-sm);
+  background: #fff8f5;
+  border: 1px solid var(--border-subtle);
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+}
+
+.edu-subpanel-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.65rem;
+}
+
+.edu-subpanel-head h4 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.spaghetti-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.spaghetti-side {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 0.65rem;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.spaghetti-side.is-higher {
+  border-color: #ff706f;
+  background: #fffaf7;
+}
+
+.spaghetti-side-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.82rem;
+}
+
+.spaghetti-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.spaghetti-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+}
+
+.edu-methodology-details {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 0.65rem;
+}
+
+.edu-methodology-details summary {
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 0.84rem;
+  color: #9b0d3d;
+}
+
+.edu-methodology-body {
+  margin-top: 0.6rem;
+  font-size: 0.82rem;
+  color: var(--ink-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.edu-methodology-body p {
+  margin: 0;
+}
+
+.edu-warning-note {
+  padding: 0.45rem 0.6rem;
+  border-radius: var(--radius-sm);
+  background: var(--status-warn-bg);
+  color: var(--status-warn);
+}
+
+.edu-sources-line {
+  font-size: 0.76rem;
+  color: var(--ink-secondary);
+}
+
+/* C3 Profundidad */
+.depth-explorer-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(260px, 0.95fr);
+  gap: 0.95rem;
+  align-items: start;
+}
+
+.depth-crosssection-wrap {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 0.7rem;
+  background: #ffffff;
+}
+
+.depth-crosssection-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: var(--radius-sm);
+}
+
+.edu-visual-note {
+  margin: 0.5rem 0 0;
+  font-size: 0.76rem;
+  color: var(--ink-secondary);
+}
+
+.depth-controls-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.depth-live-readout {
+  border: 1px solid var(--border-subtle);
+  border-left: 4px solid var(--accent-primary);
+  border-radius: var(--radius-md);
+  padding: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.depth-pill-inline {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.depth-selected-event {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.depth-live-note {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--ink-primary);
+}
+
+.depth-ratios-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.depth-bands-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.depth-band-stat-box {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 0.55rem 0.7rem;
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.8rem;
+}
+
+/* C4 Tectónica */
+.tectonic-stage-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(260px, 0.9fr);
+  gap: 0.95rem;
+  align-items: stretch;
+}
+
+.tectonic-svg-wrap {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 0.55rem;
+  background: #ffffff;
+}
+
+.tectonic-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.tectonic-explanation-box {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 0.95rem;
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  justify-content: center;
+}
+
+.tectonic-explanation-box h4 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.tectonic-explanation-box p {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--ink-secondary);
+}
+
+/* C5 Pulso mensual */
+.catalog-pulse-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.pulse-kpi-box {
+  border: 1px solid var(--border-subtle);
+  border-top: 3px solid var(--accent-primary);
+  border-radius: var(--radius-md);
+  padding: 0.75rem;
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.pulse-kpi-val {
+  font-size: 1.25rem;
+  color: var(--ink-primary);
+}
+
+.pulse-kpi-sub {
+  font-size: 0.76rem;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.monthly-hist-wrap {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 0.85rem;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.monthly-hist-bars {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(22px, 1fr));
+  gap: 0.28rem;
+  align-items: end;
+  min-height: 150px;
+  padding-top: 1.2rem;
+}
+
+.monthly-bar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  height: 145px;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.monthly-bar-btn {
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: transparent;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.18rem;
+  cursor: pointer;
+}
+
+.monthly-bar-count {
+  font-size: 0.62rem;
+  color: var(--ink-secondary);
+}
+
+.monthly-bar-fill {
+  width: 100%;
+  max-width: 24px;
+  min-height: 6px;
+  border-radius: 4px 4px 0 0;
+  background: #ffc4a3;
+  border: 1px solid #ff706f;
+  transition: background-color 140ms ease;
+}
+
+.monthly-bar-btn:hover .monthly-bar-fill,
+.monthly-bar-btn.is-selected .monthly-bar-fill {
+  background: #b9114a;
+  border-color: #9b0d3d;
+}
+
+.monthly-bar-btn.is-selected .monthly-bar-count {
+  color: #9b0d3d;
+  font-weight: 800;
+}
+
+.monthly-bar-label {
+  font-size: 0.62rem;
+  color: var(--ink-secondary);
+  writing-mode: horizontal-tb;
+  white-space: nowrap;
+}
+
+.monthly-detail-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: #fff8f5;
+  border: 1px solid var(--border-subtle);
+  font-size: 0.83rem;
+}
+
+/* C6 Pisco 2007 */
+.pisco-hero-total {
+  background: #101b2d;
+  color: #ffffff;
+  border-radius: var(--radius-md);
+  padding: 0.7rem 0.95rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.pisco-hero-total .kpi-label {
+  color: #ffc4a3;
+}
+
+.pisco-total-num {
+  font-size: 1.35rem;
+}
+
+.pisco-total-sub {
+  font-size: 0.72rem;
+  color: #cbd5e1;
+}
+
+.pisco-sector-view {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.pisco-stacked-bar {
+  display: flex;
+  width: 100%;
+  min-height: 34px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+}
+
+.pisco-bar-seg {
+  border: none;
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0 0.25rem;
+  opacity: 0.88;
+}
+
+.pisco-bar-seg.is-selected {
+  opacity: 1;
+  box-shadow: inset 0 0 0 2px #ffffff;
+}
+
+.pisco-sector-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 0.65rem;
+}
+
+.pisco-sector-btn {
+  text-align: left;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 0.7rem;
+  background: #ffffff;
+  cursor: pointer;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+}
+
+.pisco-sector-btn.is-selected {
+  border-color: #b9114a;
+  background: #fff8f5;
+  box-shadow: 0 0 0 1px #b9114a;
+}
+
+.pisco-sector-btn-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+}
+
+.pisco-sector-pct {
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
+.pisco-sector-name {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.pisco-sector-amount {
+  font-size: 0.75rem;
+  color: var(--ink-secondary);
+}
+
+.pisco-selected-detail {
+  padding: 0.7rem 0.85rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border-left: 3px solid #b9114a;
+  font-size: 0.84rem;
+}
+
+.pisco-selected-detail p {
+  margin: 0.3rem 0;
+  color: var(--ink-secondary);
+}
+
+.pisco-split-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 1.25rem;
+  font-size: 0.76rem;
+  color: var(--ink-primary);
+}
+
+.pisco-nature-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+/* D1 Prepárate */
+.prep-three-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+
+.prep-phase-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 0.9rem;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.prep-phase-card.phase-before {
+  border-top: 4px solid #0f766e;
+}
+
+.prep-phase-card.phase-during {
+  border-top: 4px solid #b9114a;
+}
+
+.prep-phase-card.phase-after {
+  border-top: 4px solid #2563eb;
+}
+
+.prep-scene-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.prep-phase-badge {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--ink-secondary);
+}
+
+.prep-phase-card h4 {
+  margin: 0;
+  font-size: 1.02rem;
+}
+
+.prep-action-list {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.84rem;
+  color: var(--ink-secondary);
+}
+
+.prep-extra-details {
+  margin-top: auto;
+  padding-top: 0.5rem;
+  border-top: 1px dashed var(--border-subtle);
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+}
+
+.prep-extra-details summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--accent-primary);
+}
+
+.prep-extra-details p {
+  margin: 0.4rem 0 0;
+}
+
+.prep-official-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.prep-phones-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 1rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-md);
+  background: #101b2d;
+  color: #ffffff;
+  font-size: 0.84rem;
+}
+
+.prep-country-tag {
+  background: #ffc4a3;
+  color: #101b2d;
+  font-weight: 800;
+  font-size: 0.74rem;
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+}
+
+/* D2 Mochila */
+.kit-progress-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.kit-progress-readout {
+  background: #ffe8de;
+  color: #9b0d3d;
+  border: 1px solid #f7b8a8;
+  border-radius: 999px;
+  padding: 0.25rem 0.7rem;
+  font-size: 0.84rem;
+}
+
+.kit-progress-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: #f1e2dc;
+  overflow: hidden;
+}
+
+.kit-progress-bar {
+  height: 100%;
+  background: linear-gradient(90deg, #ff706f 0%, #b9114a 100%);
+  border-radius: 999px;
+  transition: width 180ms ease;
+}
+
+.kit-items-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.7rem;
+}
+
+.kit-item-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.75rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: #ffffff;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.kit-item-card:hover {
+  background: #fffaf7;
+}
+
+.kit-item-card.is-checked {
+  border-color: #0f766e;
+  background: #f0fdf9;
+}
+
+.kit-checkbox {
+  margin-top: 0.35rem;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  accent-color: #0f766e;
+}
+
+.kit-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.kit-item-cat {
+  font-size: 0.68rem;
+  color: var(--ink-secondary);
+  text-transform: uppercase;
+}
+
+.kit-item-name {
+  font-size: 0.88rem;
+  color: var(--ink-primary);
+}
+
+.kit-item-detail {
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+}
+
+.kit-state-pill {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.16rem 0.45rem;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+.kit-item-card.is-checked .kit-state-pill {
+  background: #0f766e;
+  color: #ffffff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .monthly-bar-fill,
+  .kit-progress-bar {
+    transition: none;
+  }
 }
 
 .curiosities-grid {
@@ -522,6 +1451,15 @@
 }
 
 @media (max-width: 960px) {
+  .comparator-dual-controls,
+  .comparator-visual-stage,
+  .depth-explorer-grid,
+  .depth-bands-mini-grid,
+  .tectonic-stage-grid,
+  .catalog-pulse-kpis,
+  .pisco-nature-grid,
+  .prep-three-grid,
+  .kit-items-grid,
   .curiosities-grid,
   .concepts-grid,
   .econ-kpi-grid,
@@ -531,6 +1469,25 @@
   .depth-tabs,
   .depth-interactive-grid,
   .edu-steps-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .physics-separation-grid,
+  .spaghetti-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .monthly-hist-bars {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    row-gap: 0.55rem;
+    min-height: 0;
+    padding-top: 0.4rem;
+  }
+  .monthly-bar-col {
+    height: 76px;
+  }
+  .pisco-stacked-bar {
+    min-height: 28px;
   }
 }

@@ -66,10 +66,15 @@ test.describe("Observatorio · Cartografía local Natural Earth, Leaflet estable
     });
 
     await page.goto(baseURL!);
-    await expect(page.locator(".integrity-pill")).toContainText("SHA-256 OK · 1901 eventos", { timeout: 20000 });
+    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos verificados/, { timeout: 20000 });
+    await page.locator(".integrity-pill").click();
+    await expect(page.locator(".integrity-popover")).toContainText("SHA-256 OK");
+    await page.locator(".integrity-pill").click();
 
     const host = page.locator(".leaflet-host");
     await expect(host).toHaveClass(/leaflet-container/);
+    await expect(page.locator(".inspector-drawer")).toHaveCount(0);
+    await expect(page.locator(".map-country-label.is-peru")).toHaveCount(0);
     await expect(page.locator(".map-country-label", { hasText: "Perú" })).toBeVisible({ timeout: 10000 });
     await expect(page.locator(".map-country-label", { hasText: "Brasil" })).toBeVisible();
     await expect(page.locator(".map-country-label", { hasText: "Ecuador" })).toBeVisible();
@@ -92,6 +97,7 @@ test.describe("Observatorio · Cartografía local Natural Earth, Leaflet estable
     const layoutMetrics = await page.evaluate(() => {
       const header = document.querySelector(".app-header")!.getBoundingClientRect();
       const toolbar = document.querySelector(".map-toolbar")!.getBoundingClientRect();
+      const mapCard = document.querySelector(".map-card")!.getBoundingClientRect();
       const stageEl = document.querySelector(".leaflet-stage")!;
       const stage = stageEl.getBoundingClientRect();
       const hostEl = document.querySelector(".leaflet-host")!;
@@ -100,6 +106,7 @@ test.describe("Observatorio · Cartografía local Natural Earth, Leaflet estable
       return {
         headerBottom: header.bottom,
         toolbarBottom: toolbar.bottom,
+        cardHeight: mapCard.height,
         stageTop: stage.top,
         stageBottom: stage.bottom,
         stageWidth: stage.width,
@@ -115,6 +122,8 @@ test.describe("Observatorio · Cartografía local Natural Earth, Leaflet estable
     });
 
     expect(layoutMetrics.hasLeafletContainer).toBe(true);
+    expect(layoutMetrics.cardHeight / 960).toBeGreaterThanOrEqual(0.75);
+    expect(layoutMetrics.stageHeight / 960).toBeGreaterThanOrEqual(0.70);
     expect(layoutMetrics.hostOverflow).toBe("hidden");
     expect(layoutMetrics.stageOverflow).toBe("hidden");
     expect(layoutMetrics.stageTop).toBeGreaterThanOrEqual(layoutMetrics.headerBottom - 1);
@@ -136,7 +145,9 @@ test.describe("Observatorio · Cartografía local Natural Earth, Leaflet estable
     await assertHitTargetOwnedByButton(page, tectonicBtn, "Placas y límites tectónicos");
     await assertHitTargetOwnedByButton(page, localBtn, "Mapa local");
     await assertHitTargetOwnedByButton(page, resetViewBtn, "Volver a Sudamérica");
-    await assertHitTargetOwnedByButton(page, page.getByRole("button", { name: /02\s*Comprender/i }), "02 Comprender");
+    await assertHitTargetOwnedByButton(page, page.getByRole("button", { name: "Datos curiosos" }), "Datos curiosos");
+    await assertHitTargetOwnedByButton(page, page.getByRole("button", { name: "Prepárate" }), "Prepárate");
+    await assertHitTargetOwnedByButton(page, page.getByRole("button", { name: "Ciencia verificable" }), "Ciencia verificable");
 
     await maybeShot(page, testInfo.project.name, "02-mapa-con-terremotos.png", ".map-card");
 
@@ -172,77 +183,174 @@ test.describe("Observatorio · Cartografía local Natural Earth, Leaflet estable
 
     await maybeShot(page, testInfo.project.name, "05-selector-magnitud.png", ".map-card");
 
-    // Probar lista accesible por teclado, selector de evento, inspector y navegación a Comprender.
-    await page.getByRole("button", { name: /Explorar \(1901\)/ }).click();
-    const searchInput = page.getByLabel(/Buscar en la selección/i);
+    // Probar lista accesible por teclado, selector de evento, inspector en 2 niveles, cierre con Escape y navegación a Datos curiosos / Prepárate.
+    await page.getByRole("button", { name: /Explorar \(1[.,]?901\)/ }).click();
+    await page.getByRole("button", { name: /Todos \(1[.,]?901\)/ }).click();
+    const searchInput = page.getByLabel(/Buscar por lugar o ID USGS/i);
     await searchInput.fill("Peru");
     const firstBrowseItem = page.locator(".explorer-scroll .top-event-btn").first();
     await expect(firstBrowseItem).toBeVisible();
     await firstBrowseItem.focus();
     await page.keyboard.press("Enter");
     await expect(firstBrowseItem).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".inspector-drawer")).toBeVisible();
+    await expect(page.locator(".depth-bar-svg")).toBeVisible();
+    await expect(page.locator(".inspector-caveat")).toContainText("no bastan por sí solas");
+    const techDetails = page.locator(".inspector-tech-details");
+    await expect(techDetails).not.toHaveAttribute("open", "");
+    await techDetails.locator("summary").click();
+    await expect(techDetails).toHaveAttribute("open", "");
 
     await maybeShot(page, testInfo.project.name, "06-inspector-eventos.png", ".inspector-panel");
+
+    // Cerrar inspector con Escape y volver a abrir desde botón de evento mayor.
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".inspector-drawer")).toHaveCount(0);
+    await page.getByRole("button", { name: /Mayor sismo/i }).click();
+    await expect(page.locator(".inspector-drawer")).toBeVisible();
 
     // Zoom in/out y Volver a Sudamérica.
     await page.getByRole("button", { name: "Zoom in" }).click();
     await resetViewBtn.click();
     await expect(host).toHaveClass(/leaflet-container/);
 
-    // Pasar el evento seleccionado a Comprender y validar secciones educativas nuevas.
-    await page.getByRole("button", { name: /Comparar en Comprender/i }).click();
+    // Pasar el evento seleccionado a Datos curiosos y luego comprobar Prepárate (INDECI).
+    await page.getByRole("button", { name: /Comparar energía/i }).click();
     await expect(page.locator(".focus-event-banner")).toBeVisible();
     await expect(page.getByRole("heading", { name: /Terremoto de Pisco \(2007/i })).toBeVisible();
     await expect(page.locator("body")).toContainText("S/. 3,186.7 M");
     await expect(page.locator("body")).toContainText("S/. 791.2 M");
+
+    await page.getByRole("button", { name: "Prepárate" }).click();
     await expect(page.getByRole("heading", { name: /Antes · Durante · Después/i })).toBeVisible();
     await expect(page.locator("body")).toContainText("Bomberos 116");
     await expect(page.locator("body")).toContainText("SAMU 106");
 
-    await maybeShot(page, testInfo.project.name, "08-vista-comprender-pisco-indeci.png", "text=Caso económico histórico");
+    await maybeShot(page, testInfo.project.name, "08-vista-comprender-pisco-indeci.png", "text=Antes · Durante · Después");
   });
 
-  test("compatibilidad responsiva en móvil emulado 390×844 sin solapamiento del canvas", async ({
+  test("compatibilidad responsiva en 6 viewports sin scroll horizontal ni overflow-x hidden (320×568 a 1440×960)", async ({
     page,
     baseURL,
   }, testInfo) => {
+    const viewports = [
+      { width: 320, height: 568 },
+      { width: 360, height: 800 },
+      { width: 390, height: 844 },
+      { width: 430, height: 932 },
+      { width: 768, height: 1024 },
+      { width: 1440, height: 960 },
+    ];
+
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(baseURL!);
-    await expect(page.locator(".integrity-pill")).toContainText("SHA-256 OK · 1901 eventos", { timeout: 20000 });
+    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos verificados/, { timeout: 20000 });
     await expect(page.locator(".leaflet-host")).toHaveClass(/leaflet-container/);
 
-    const mobileMetrics = await page.evaluate(() => {
-      const docOverflow = document.documentElement.scrollWidth <= window.innerWidth + 1;
-      const header = document.querySelector(".app-header")!.getBoundingClientRect();
-      const toolbar = document.querySelector(".map-toolbar")!.getBoundingClientRect();
-      const stageEl = document.querySelector(".leaflet-stage")!;
-      const stage = stageEl.getBoundingClientRect();
-      const hostEl = document.querySelector(".leaflet-host")!;
-      const hostRect = hostEl.getBoundingClientRect();
-      return {
-        docOverflow,
-        headerBottom: header.bottom,
-        toolbarBottom: toolbar.bottom,
-        stageTop: stage.top,
-        stageRight: stage.right,
-        stageHeight: stage.height,
-        hostRight: hostRect.right,
-        hostOverflow: getComputedStyle(hostEl).overflow,
-        stageOverflow: getComputedStyle(stageEl).overflow,
-        viewportWidth: window.innerWidth,
-      };
-    });
+    const assertAllViewports = async (phase: "inicial" | "paneles-abiertos", allowStageAbove = false) => {
+      for (let rep = 1; rep <= 3; rep += 1) {
+        for (const vp of viewports) {
+          await page.setViewportSize(vp);
+          const metrics = await page.evaluate(() => {
+            const htmlStyle = getComputedStyle(document.documentElement);
+            const bodyStyle = getComputedStyle(document.body);
+            const header = document.querySelector(".app-header")!.getBoundingClientRect();
+            const toolbar = document.querySelector(".map-toolbar")!.getBoundingClientRect();
+            const stageEl = document.querySelector(".leaflet-stage")!;
+            const stage = stageEl.getBoundingClientRect();
+            const hostEl = document.querySelector(".leaflet-host")!;
+            const hostRect = hostEl.getBoundingClientRect();
+            return {
+              scrollWidth: document.documentElement.scrollWidth,
+              innerWidth: window.innerWidth,
+              htmlOverflowX: htmlStyle.overflowX,
+              bodyOverflowX: bodyStyle.overflowX,
+              headerBottom: header.bottom,
+              toolbarBottom: toolbar.bottom,
+              stageTop: stage.top,
+              stageRight: stage.right,
+              hostRight: hostRect.right,
+              hostOverflow: getComputedStyle(hostEl).overflow,
+              stageOverflow: getComputedStyle(stageEl).overflow,
+            };
+          });
 
-    expect(mobileMetrics.docOverflow).toBe(true);
-    expect(mobileMetrics.hostOverflow).toBe("hidden");
-    expect(mobileMetrics.stageOverflow).toBe("hidden");
-    expect(mobileMetrics.stageTop).toBeGreaterThanOrEqual(mobileMetrics.toolbarBottom - 1);
-    expect(mobileMetrics.stageTop).toBeGreaterThanOrEqual(mobileMetrics.headerBottom - 1);
-    expect(mobileMetrics.stageRight).toBeLessThanOrEqual(mobileMetrics.viewportWidth + 1);
-    expect(mobileMetrics.hostRight).toBeLessThanOrEqual(mobileMetrics.viewportWidth + 1);
+          expect(metrics.htmlOverflowX, `html overflow-x (${phase} r${rep}) en ${vp.width}x${vp.height}`).not.toBe("hidden");
+          expect(metrics.bodyOverflowX, `body overflow-x (${phase} r${rep}) en ${vp.width}x${vp.height}`).not.toBe("hidden");
+          expect(
+            metrics.scrollWidth,
+            `scrollWidth <= innerWidth+1 (${phase} r${rep}) en ${vp.width}x${vp.height}`,
+          ).toBeLessThanOrEqual(metrics.innerWidth + 1);
+          expect(metrics.hostOverflow).toBe("hidden");
+          expect(metrics.stageOverflow).toBe("hidden");
+          if (!allowStageAbove) {
+            expect(metrics.stageTop).toBeGreaterThanOrEqual(metrics.headerBottom - 1);
+            expect(metrics.stageTop).toBeGreaterThanOrEqual(metrics.toolbarBottom - 1);
+          }
+          expect(metrics.stageRight).toBeLessThanOrEqual(metrics.innerWidth + 1);
+          expect(metrics.hostRight).toBeLessThanOrEqual(metrics.innerWidth + 1);
+        }
+      }
+    };
+
+    await assertAllViewports("inicial", false);
+
+    // Abrir paneles progresivos (Filtros + Explorar + Inspector) y repetir 3 veces en los 6 viewports.
+    await page.getByRole("button", { name: /^Filtros/ }).click();
+    await page.getByRole("button", { name: /^Explorar/ }).click();
+    await page.getByRole("button", { name: /^Mayor sismo/ }).click();
+    await expect(page.locator("#obs-filters-drawer")).toBeVisible();
+    await expect(page.locator(".inspector-drawer")).toBeVisible();
+    await assertAllViewports("paneles-abiertos", true);
+
+    await page.getByRole("button", { name: "Cerrar inspector de sismo" }).click();
+    await page.getByRole("button", { name: /^Explorar/ }).click();
+    await page.getByRole("button", { name: /^Filtros/ }).click();
+
+    await page.setViewportSize({ width: 390, height: 844 });
     await assertHitTargetOwnedByButton(page, page.getByRole("button", { name: "Profundidad" }), "Profundidad móvil");
-
     await maybeShot(page, testInfo.project.name, "07-vista-movil-390x844.png", ".map-card");
+  });
+
+  test("filtro geográfico real por país, proximidad costera 200 km, océano y etiquetas uniformes", async ({
+    page,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 960 });
+    await page.goto(baseURL!);
+    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos verificados/, { timeout: 20000 });
+
+    const countrySelect = page.locator("#country-filter-select");
+    await expect(countrySelect.locator('option[value="PER"]')).toHaveCount(1, { timeout: 10000 });
+
+    // Perú: 194 (territorio + <= 200 km); 126 (solo terrestre)
+    await countrySelect.selectOption("PER");
+    await expect(page.getByTestId("obs-live-count")).toContainText("194 sismos");
+    await expect(page.locator(".map-country-label.is-selected")).toHaveText("Perú");
+
+    await page.getByRole("button", { name: /^Filtros/i }).click();
+    await page.getByRole("button", { name: "Solo territorio terrestre" }).click();
+    await expect(page.getByTestId("obs-live-count")).toContainText("126 sismos");
+
+    // México: 53 solo terrestre; 204 con proximidad costera <= 200 km
+    await countrySelect.selectOption("MEX");
+    await expect(page.getByTestId("obs-live-count")).toContainText("53 sismos");
+    await page.getByRole("button", { name: "Territorio y proximidad costera (≤ 200 km)" }).click();
+    await expect(page.getByTestId("obs-live-count")).toContainText("204 sismos");
+    await expect(page.locator(".map-country-label.is-selected")).toHaveText("México");
+
+    // Chile: 288 con proximidad costera; 180 solo terrestre
+    await countrySelect.selectOption("CHL");
+    await expect(page.getByTestId("obs-live-count")).toContainText("288 sismos");
+    await page.getByRole("button", { name: "Solo territorio terrestre" }).click();
+    await expect(page.getByTestId("obs-live-count")).toContainText("180 sismos");
+
+    // Fuera de franja costera > 200 km: 408
+    await countrySelect.selectOption("outside_200km");
+    await expect(page.getByTestId("obs-live-count")).toContainText("408 sismos");
+
+    await page.getByRole("button", { name: "Restablecer todo" }).click();
+    await expect(page.getByTestId("obs-live-count")).toContainText(/1[.,]?901 sismos/);
   });
 
   test("filtros con cero resultados conservan Leaflet montado, zoom, base y tectónica y recuperan marcadores", async ({
@@ -264,7 +372,7 @@ test.describe("Observatorio · Cartografía local Natural Earth, Leaflet estable
     });
 
     await page.goto(baseURL!);
-    await expect(page.locator(".integrity-pill")).toContainText("SHA-256 OK · 1901 eventos", { timeout: 20000 });
+    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos verificados/, { timeout: 20000 });
     await expect(page.locator(".leaflet-basemapLand-pane path").first()).toBeVisible();
     const loadsBeforeFilter = basemapLoads;
     expect(loadsBeforeFilter).toBe(1);
@@ -283,13 +391,14 @@ test.describe("Observatorio · Cartografía local Natural Earth, Leaflet estable
     await expect.poll(() => scaleLine.innerText()).not.toBe(midScale);
     const zoomedScale = await scaleLine.innerText();
 
-    // Desmarcar las 3 bandas de profundidad => 0 resultados.
+    // Abrir drawer de filtros y desmarcar las 3 bandas de profundidad => 0 resultados.
+    await page.getByRole("button", { name: /^Filtros/i }).click();
     await page.getByLabel("Superficial (< 70 km)").uncheck();
     await page.getByLabel("Intermedia (70–300 km)").uncheck();
     await page.getByLabel("Profunda (≥ 300 km)").uncheck();
 
-    await expect(page.locator(".empty-state-banner")).toContainText("Ningún evento coincide con los filtros actuales");
-    await expect(page.locator(".inspector-empty")).toContainText("0 / 1901");
+    await expect(page.locator(".empty-state-banner")).toContainText("Sin eventos sísmicos con los filtros actuales");
+    await expect(page.getByTestId("obs-live-count")).toContainText("0 sismos");
 
     // El mapa, la base Natural Earth, las placas tectónicas y el zoom deben permanecer intactos sin remontar.
     await expect(page.locator(".leaflet-host")).toHaveClass(/leaflet-container/);
@@ -305,8 +414,8 @@ test.describe("Observatorio · Cartografía local Natural Earth, Leaflet estable
     // Restablecer filtros => recupera los 1,901 eventos sobre la misma instancia de mapa.
     await page.locator(".empty-state-banner").getByRole("button", { name: "Restablecer filtros" }).click();
     await expect(page.locator(".empty-state-banner")).toHaveCount(0);
-    await expect(page.locator(".inspector-place")).toBeVisible();
-    await expect(page.locator(".obs-kpis")).toContainText("1901 / 1901");
+    await expect(page.getByTestId("obs-live-count")).toContainText(/1[.,]?901 sismos/);
+    await expect(page.locator(".obs-kpis")).toContainText(/1[.,]?901/);
     expect(await page.locator(".leaflet-tectonic-pane path").count()).toBeGreaterThan(0);
     expect(await page.locator(".leaflet-control-scale-line").first().innerText()).toBe(zoomedScale);
     expect(basemapLoads).toBe(loadsBeforeFilter);

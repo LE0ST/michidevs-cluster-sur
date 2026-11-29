@@ -1,52 +1,71 @@
 :root {
-  /* Paleta científica de observatorio geofísico */
-  --bg-canvas: #f3f5f7;
+  /* Identidad Editorial Cálida (Concepto B+ · Addendum M2.6-A.1) */
+  --brand-peach: #ffc4a3;
+  --brand-coral: #ff706f;
+  --brand-rose: #ef1760;
+  --brand-gradient: linear-gradient(135deg, #ffc4a3 0%, #ff706f 45%, #ef1760 100%);
+  --brand-gradient-soft: linear-gradient(135deg, #fff1ea 0%, #ffe4e1 55%, #fce2ec 100%);
+
+  --bg-canvas: #fff8f5;
   --bg-surface: #ffffff;
-  --bg-subtle: #eaf0f4;
-  --bg-header: #0d1b26;
-  --bg-header-elevated: #162938;
+  --bg-subtle: #faf0ec;
+  --bg-header: #101b2d;
+  --bg-header-elevated: #192942;
 
-  --ink-primary: #10212d;
-  --ink-secondary: #435766;
-  --ink-muted: #647887;
-  --ink-inverse: #f4f7f9;
-  --ink-inverse-muted: #9eb3c2;
+  --ink-primary: #101b2d;
+  --ink-secondary: #475569;
+  --ink-muted: #5b6b7f;
+  --ink-inverse: #fff8f5;
+  --ink-inverse-muted: #cbd5e1;
 
-  --border-subtle: #d6dfe6;
-  --border-strong: #b4c4d0;
+  --border-subtle: #efe0d9;
+  --border-strong: #dfc7bd;
 
-  --accent-primary: #0b6e79;
-  --accent-primary-hover: #08555e;
-  --accent-primary-soft: #e2f2f4;
+  /* Color accesible AA (6.48:1 con #FFFFFF; 6.17:1 sobre #FFF8F5) */
+  --accent-primary: #b9114a;
+  --accent-primary-hover: #9b0d3d;
+  --accent-primary-soft: #ffe8db;
+  --accent-pill-ink: #101b2d;
 
-  --status-ok: #13734d;
-  --status-ok-bg: #e5f5ee;
-  --status-warn: #a65d00;
-  --status-warn-bg: #fef4e4;
-  --status-danger: #b4232c;
-  --status-danger-bg: #fdecec;
+  /* Codificación científica ortogonal a la marca (profundidad / estados) */
+  --status-ok: #0f766e;
+  --status-ok-bg: #e6f6f4;
+  --status-warn: #b45309;
+  --status-warn-bg: #fef3c7;
+  --status-danger: #b91c1c;
+  --status-danger-bg: #fee2e2;
 
-  /* Escala cromática sísmica (profundidad / magnitud) */
-  --depth-shallow: #c84b31;
-  --depth-intermediate: #d48a1f;
-  --depth-deep: #1e6091;
+  --depth-shallow: #d95f02;
+  --depth-intermediate: #2563eb;
+  --depth-deep: #6d28d9;
 
-  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-sans: "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", "Consolas", ui-monospace, monospace;
 
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
 
-  --shadow-sm: 0 1px 2px rgba(13, 27, 38, 0.06);
-  --shadow-md: 0 4px 12px rgba(13, 27, 38, 0.08);
-  --max-width: 1400px;
+  --shadow-sm: 0 2px 8px rgba(16, 27, 45, 0.06);
+  --shadow-md: 0 8px 24px rgba(16, 27, 45, 0.1);
+  --shadow-float: 0 12px 32px rgba(16, 27, 45, 0.14);
+  --max-width: 1440px;
 }
 
 *,
 *::before,
 *::after {
   box-sizing: border-box;
+}
+
+html {
+  scroll-padding-top: 96px;
+}
+
+@media (max-width: 900px) {
+  html {
+    scroll-padding-top: 132px;
+  }
 }
 
 html,
@@ -80,4 +99,15 @@ a {
 .mono {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
