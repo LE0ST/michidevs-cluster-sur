@@ -9,7 +9,7 @@ test.describe("M2.6-E · Ciencia verificable (Laboratorio visual de resiliencia)
     test.setTimeout(90000);
     await page.setViewportSize({ width: 1440, height: 960 });
     await page.goto(baseURL!);
-    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos verificados/, { timeout: 20000 });
+    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos registrados/, { timeout: 20000 });
 
     await page.getByRole("button", { name: "Ciencia verificable" }).click();
     await expect(page.getByRole("heading", { name: "¿Puede sobrevivir un cálculo a una falla?" })).toBeVisible();
@@ -123,7 +123,7 @@ test.describe("M2.6-E · Ciencia verificable (Laboratorio visual de resiliencia)
     ];
 
     await page.goto(baseURL!);
-    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos verificados/, { timeout: 20000 });
+    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos registrados/, { timeout: 20000 });
     await page.getByRole("button", { name: "Ciencia verificable" }).click();
 
     for (const vp of viewports) {

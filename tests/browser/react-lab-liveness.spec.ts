@@ -84,7 +84,7 @@ test.describe("Aplicación React real · Worker Liveness y recuperación física
     });
 
     await page.goto(baseURL!);
-    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos verificados/, { timeout: 20000 });
+    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos registrados/, { timeout: 20000 });
 
     await page.getByRole("button", { name: /^Verificar \(/i }).click();
     await page.locator(".lab-field select").first().selectOption("0");
@@ -202,7 +202,7 @@ test.describe("Aplicación React real · Worker Liveness y recuperación física
       };
     });
     await page.goto(baseURL!);
-    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos verificados/, { timeout: 20000 });
+    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos registrados/, { timeout: 20000 });
 
     await page.getByRole("button", { name: /^Verificar \(/i }).click();
     await page.locator(".lab-field select").first().selectOption("0");

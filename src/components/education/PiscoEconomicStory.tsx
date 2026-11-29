@@ -115,7 +115,7 @@ export default function PiscoEconomicStory() {
         <div>
           <span className="edu-question-tag">Descubrimiento 5 · Contexto histórico (Perú)</span>
           <h3 id={headingId} className="edu-card-title">
-            Terremoto de Pisco (2007): ¿dónde pesó más el impacto económico?
+            Cuando la Tierra transforma una ciudad
           </h3>
           <p className="edu-card-lead">
             Evaluación ex-post documentada por el Banco Mundial y el MEF (Cuadro 1). Un sismo destructivo golpea con
@@ -125,14 +125,21 @@ export default function PiscoEconomicStory() {
 
         <div className="pisco-hero-total">
           <span className="kpi-label">Pérdida total publicada (Cuadro 1)</span>
-          <strong className="mono pisco-total-num" data-testid="pisco-total-exact">
-            S/. 3,977,812,588
+          <strong className="mono pisco-total-num" data-testid="pisco-total-estimate">
+            ≈ US$ 1.277 millones
           </strong>
+          <span>Valor original: S/ 3.978 millones</span>
+          <span>Conversión aproximada, nominal y sin ajuste por inflación.</span>
           <span className="mono pisco-total-sub">
             1.24% del PBI (2007) · Directos S/. 3,186.7 M · Indirectos S/. 791.2 M
           </span>
         </div>
       </div>
+
+      <figure className="editorial-photo pisco-photo">
+        <img src={`${import.meta.env.BASE_URL}editorial/pisco.webp`} loading="lazy" alt="Una calle de Pisco con edificios derrumbados después del terremoto de 2007" />
+        <figcaption>Pisco, Perú · 2007. Foto: Shaun Emery / U.S. Air Force · <a href="https://commons.wikimedia.org/wiki/File:Pisco_after_the_2007_quake.jpg">Fuente</a></figcaption>
+      </figure>
 
       <div className="edu-preset-strip" role="group" aria-label="Cambiar enfoque de clasificación de pérdidas">
         <button
@@ -233,6 +240,9 @@ export default function PiscoEconomicStory() {
       <details className="edu-methodology-details">
         <summary>Metodología, moneda nominal y fuente oficial del Banco Mundial</summary>
         <div className="edu-methodology-body">
+          <p>
+            <strong>Conversión:</strong> S/ 3,977,812,588 ÷ 3.114 = aproximadamente US$ 1.277 millones. Tipo de cambio promedio de diciembre de 2008, 1 USD = 3.114 PEN, <a href="https://estadisticas.bcrp.gob.pe/estadisticas/series/mensuales/resultados/PN01234PM/html/2008-1/2013-12/" target="_blank" rel="noreferrer noopener">BCRP, serie PN01234PM</a>. La conversión es nominal, aproximada y no ajustada por inflación.
+          </p>
           <p>
             <strong>Moneda y fecha:</strong> montos nominales en nuevos soles (<span className="mono">S/.</span>)
             calculados a diciembre de 2008 respecto al PBI peruano estimado de <strong>2007</strong> (Banco Mundial &amp;

@@ -1,3 +1,4 @@
+import { formatPlace } from "../domain/place";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import type { FeatureCollection, GeoJsonObject } from "geojson";
@@ -683,7 +684,7 @@ export default function SeismicMap({
       });
 
       marker.bindTooltip(
-        `<strong>M ${ev.mag.toFixed(1)}</strong> · ${ev.depthKm.toFixed(1)} km<br/>${escapeHtml(ev.place ?? "Sin lugar")}<br/>${ev.timeUtc.slice(0, 10)} UTC`,
+        `<strong>M ${ev.mag.toFixed(1)}</strong> · ${ev.depthKm.toFixed(1)} km<br/>${escapeHtml(formatPlace(ev.place))}<br/>${ev.timeUtc.slice(0, 10)} UTC`,
         { direction: "top", sticky: true },
       );
 
@@ -764,7 +765,7 @@ export default function SeismicMap({
     baseMode === "online" && onlineConfig.configured
       ? onlineVerifying
         ? "Probando transporte online… (base local Natural Earth activa)"
-        : "Proveedor online externo activo (sin verificación visual) · Natural Earth 50m debajo"
+        : "Mapa online · Natural Earth 50m"
       : onlineConfig.configured
         ? "Base local verificada · Natural Earth 50m (SHA-256 OK)"
         : "Base local verificada · Natural Earth 50m · Online no configurado";
@@ -932,7 +933,7 @@ export default function SeismicMap({
         </div>
 
         <span className="legend-note">
-          Radio proporcional a la magnitud · Perú y países vecinos destacados en cartografía base independiente
+          Los círculos grandes representan sismos de mayor magnitud
         </span>
       </div>
     </div>

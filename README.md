@@ -1,6 +1,20 @@
 # Clúster Sur · MichiDevs — *La Tierra cuenta historias. Descúbrelas.*
 
-Observatorio sísmico histórico interactivo, plataforma de divulgación científica y laboratorio visual de recuperación ante fallas para el **Reto 01 (Clúster Sur — INAIT)** de **CoAfina 2026**. El snapshot auditable contiene **1.901 eventos** históricos (`M ≥ 4.5`) provenientes de USGS ComCat, compilado como aplicación estática React 19 + TypeScript sin backend propio.
+
+**[Abrir Clúster Sur en el navegador](https://le0st.github.io/michidevs-cluster-sur/)** · Funciona sin instalación.
+
+**Vídeo de demostración:** enlace de YouTube pendiente de publicación.
+
+![Mapa sísmico interactivo de Clúster Sur](public/editorial/mapa.webp)
+
+### Explora en unos minutos
+
+1. Selecciona un país en el mapa y explora sus sismos.
+2. En **Datos curiosos**, compara la energía de dos magnitudes.
+3. En **Prepárate**, consulta qué hacer antes, durante y después y prepara tu mochila.
+4. En **Ciencia verificable**, inicia el experimento y desconecta un Worker con el control disponible. Observa cómo se reasigna y verifica el trabajo.
+
+**Atlas sísmico interactivo de América Latina**, plataforma de divulgación científica y laboratorio visual de recuperación ante fallas para el **Reto 01 (Clúster Sur — INAIT)** de **CoAfina 2026**. El snapshot auditable contiene **1.901 eventos** históricos (`M ≥ 4.5`) provenientes de USGS ComCat, compilado como aplicación estática React 19 + TypeScript sin backend propio.
 
 - [Arquitectura](docs/ARCHITECTURE.md), [contratos](docs/CONTRACTS.md), [decisiones](docs/DECISIONS.md), [plan de pruebas](docs/TEST_PLAN.md) y [auditoría adversarial](docs/audits/NEON_ADVERSARIAL_AUDIT.md).
 - [Documentación base de datos y fuentes](Cluster_Sur_Documentacion/README.md), [procedencia original](Cluster_Sur_Documentacion/docs/data_sources.md) y [manifiesto científico](data/manifest.json).
@@ -14,8 +28,18 @@ Con la dirección editorial cálida **B+** combinada con **Azul Profundo (`#101B
 
 1. **Actividad sísmica (`ObservatoryView`):** mapa protagonista centrado en las Américas sobre cartografía base offline **Natural Earth 50m Vector**, capa online opcional **CARTO Basemaps** autenticada, capas tectónicas separadas, barra superior compacta con conteos vivos, cajón de filtros, explorador paginado, gráficos comparativos e inspector contextual en dos niveles (*Lectura clara* + *Detalles técnicos USGS*).
 2. **Datos curiosos (`UnderstandView`):** comparador dinámico de magnitud que separa energía radiada (`10^(1.5 × ΔM)`) de amplitud de onda (`10^ΔM`) mediante círculos proporcionales por área y la analogía **Pasta Quake** (IRIS/USGS), explorador vertical de profundidad (*Everest* y *Fosa de las Marianas* frente a `700 km`), esquema interactivo de subducción Nazca–Sudamérica, histograma mensual real (`2025–2026` / `2025` / `2026`) y caso económico histórico del terremoto de Pisco 2007 (Banco Mundial / MEF Perú).
-3. **Prepárate (`UnderstandView`):** guía ciudadana **Antes · Durante · Después** filtrable por entorno (*Interiores*, *Exteriores*, *Zona costera*) basada en recomendaciones de **INDECI** e **IGP**, teléfonos de emergencia claramente identificados para **Perú** (`Bomberos 116`, `SAMU 106`, `Policía Nacional 105`, `Mensajería de voz 119`, `Cruz Roja (01) 2660481`) y checklist interactivo de **Mochila de Emergencia** (0/8 inicial, persistencia segura en `localStorage` y modo en memoria si el almacenamiento no está disponible).
+3. **Prepárate (`UnderstandView`):** guía ciudadana **Antes · Durante · Después** filtrable por entorno (*Interiores*, *Exteriores*, *Zona costera*) basada en IFRC, UNESCO-IOC y USGS, con referencias locales de **INDECI**, **IGP** y **DHN**, teléfonos de emergencia claramente identificados para **Perú** (`Bomberos 116`, `SAMU 106`, `Policía Nacional 105`, `Mensajería de voz 119`, `Cruz Roja (01) 2660481`) y checklist interactivo de **Mochila de Emergencia** (0/8 inicial, persistencia segura en `localStorage` y modo en memoria si el almacenamiento no está disponible).
 4. **Ciencia verificable (`ResilienceLabView`):** laboratorio visual en **4 niveles progresivos** conectado directamente al coordinador y a dos **Web Workers reales** (`seismic.worker.ts`), con diagrama en vivo **Coordinador ↔ Worker A / Worker B**, checkpoint, diagnóstico manual `PING`/`PONG`, terminación física controlada (`worker.terminate()`), narrativa persistente de recuperación con incremento de `attemptToken`, cola interactiva de lotes, paridad criptográfica **SHA-256** frente a `reference.json` (Python), simulación de alteración `+0.00001 M` y exportación JSON de bitácora.
+
+---
+
+## Guía breve de demostración
+
+Abre [Clúster Sur](https://le0st.github.io/michidevs-cluster-sur/). En **Actividad sísmica**, selecciona un país en el mapa o en el selector y abre los filtros para ajustar fechas, magnitud y profundidad. Selecciona un sismo para consultar su ficha. En **Datos curiosos**, elige dos eventos en el comparador y explora el histograma y la profundidad. En **Prepárate**, filtra las recomendaciones por entorno y abre los recursos locales de Perú; consulta las autoridades de tu país.
+
+En **Ciencia verificable**, inicia el experimento con el catálogo completo. Cuando el Worker pausado llegue al checkpoint, usa el botón para desconectarlo. La bitácora muestra su terminación física, la reasignación al Worker superviviente y el siguiente intento. Espera la verificación y revisa el resultado, los hashes y los detalles técnicos. El resultado se compara con `data/reference.json`, calculado de forma independiente por `scripts/build_reference.py`. Para reproducir la referencia en local, ejecuta `python -m pytest -q tests/test_snapshot.py`.
+
+Fuentes educativas internacionales: [IFRC](https://www.ifrc.org/es/document/terremotos-mensajes-clave), [UNESCO-IOC Tsunami Ready](https://tsunami.ioc.unesco.org/en/tsunami-ready) y [USGS](https://www.usgs.gov/faqs/what-should-i-do-during-earthquake). En Perú, consulta [INDECI](https://www.gob.pe/1053-instituto-nacional-de-defensa-civil-que-hacer-en-caso-de-sismo), [IGP](https://censis.igp.gob.pe/) y [DHN](https://www.dhn.mil.pe/). Los números y protocolos de emergencia dependen del país.
 
 ---
 

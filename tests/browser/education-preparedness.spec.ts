@@ -8,7 +8,7 @@ test.describe("M2.6-C/D · Datos curiosos interactivos, Prepárate y Mochila ciu
   }) => {
     await page.setViewportSize({ width: 1440, height: 960 });
     await page.goto(baseURL!);
-    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos verificados/, { timeout: 20000 });
+    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos registrados/, { timeout: 20000 });
 
     // Flujo cruzado Actividad sísmica -> Inspector -> Comparar energía -> Datos curiosos
     await page.getByRole("button", { name: /Mayor sismo/i }).click();
@@ -69,7 +69,12 @@ test.describe("M2.6-C/D · Datos curiosos interactivos, Prepárate y Mochila ciu
     await page.getByRole("button", { name: /2025–2026 \(1[.,]?901\)/i }).click();
 
     // C6: Pisco 2007 Cuadro 1 exacto + cambio de clasificación + metodología
-    await expect(page.getByTestId("pisco-total-exact")).toHaveText("S/. 3,977,812,588");
+    await expect(page.getByTestId("pisco-total-estimate")).toHaveText("≈ US$ 1.277 millones");
+    await expect(page.locator("#exp-pisco")).toContainText("S/ 3.978 millones");
+    await page.locator("#exp-pisco summary").click();
+    await expect(page.locator("#exp-pisco .edu-methodology-body")).toContainText("3,977,812,588");
+    await expect(page.locator("#exp-pisco .edu-methodology-body")).toContainText("S/. 2");
+    await expect(page.locator("#exp-pisco .edu-methodology-body")).toContainText("3.114");
     await page.locator(".pisco-sector-cards").getByRole("button", { name: /Infraestructura/i }).click();
     await expect(page.locator(".pisco-selected-detail")).toContainText("S/. 360,996,474");
     await page.getByRole("button", { name: "Directos (80.1%) vs. Indirectos (19.9%)" }).click();
@@ -94,7 +99,11 @@ test.describe("M2.6-C/D · Datos curiosos interactivos, Prepárate y Mochila ciu
 
     await page.getByRole("button", { name: "Prepárate" }).click();
     await expect(page.getByRole("heading", { name: /Antes · Durante · Después/i })).toBeVisible();
-    await expect(page.locator("#prep-guia")).toContainText("Teléfonos de emergencia (Perú)");
+    await page.getByText("Recursos locales — Perú", { exact: true }).click();
+    await expect(page.locator("#prep-guia")).toContainText("Los números de emergencia y protocolos oficiales varían según el país.");
+    await expect(page.locator("#prep-guia")).toContainText("IFRC · Terremotos");
+    await expect(page.locator("#prep-guia")).toContainText("UNESCO-IOC · Tsunami Ready");
+    await expect(page.locator("#prep-guia")).toContainText("USGS · Durante un terremoto");
     await expect(page.locator("#prep-guia")).toContainText("116");
     await expect(page.locator("#prep-guia")).toContainText("no es una autoridad oficial de emergencias");
 
@@ -134,7 +143,7 @@ test.describe("M2.6-C/D · Datos curiosos interactivos, Prepárate y Mochila ciu
     ];
 
     await page.goto(baseURL!);
-    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos verificados/, { timeout: 20000 });
+    await expect(page.locator(".integrity-pill")).toContainText(/1[.,]?901 sismos registrados/, { timeout: 20000 });
 
     for (const tabName of ["Datos curiosos", "Prepárate"] as const) {
       await page.getByRole("button", { name: tabName }).click();

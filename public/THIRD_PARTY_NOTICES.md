@@ -78,3 +78,10 @@ Principales dependencias verificadas en `package.json` y `node_modules`:
 
 - **Banco Mundial — Terremoto de Pisco (2007, Perú):** Cifras macroeconómicas ex-post del Cuadro 1 (`S/. 3,186,655,523` / `1%` del PBI en daños directos, `S/. 791,157,063` / `0.24%` del PBI en daños indirectos y `S/. 3,977,812,588` / `1.24%` del PBI en pérdida total estimada respecto al PBI peruano de 2007). Documento oficial: `https://documents.worldbank.org/curated/en/770641470123157437/pdf/107353-WP-PUBLIC-SPANISH.pdf`. Referencia estrictamente contextual; no se extrapola al catálogo 2025–2026.
 - **INDECI (Instituto Nacional de Defensa Civil del Perú) e IGP CENSIS (Centro Sismológico Nacional):** Enlaces y recomendaciones de preparación ciudadana (`https://www.gob.pe/1053-instituto-nacional-de-defensa-civil-que-hacer-en-caso-de-sismo` y `https://censis.igp.gob.pe/`). Clúster Sur es una herramienta educativa e histórica independiente, sin afiliación institucional ni emisión de alertas tempranas.
+
+## Imágenes editoriales
+
+- Pisco tras el terremoto de 2007. Shaun Emery, U.S. Air Force, dominio público en EE. UU. Imagen reducida y convertida a WebP. https://commons.wikimedia.org/wiki/File:Pisco_after_the_2007_quake.jpg
+- Mochila de emergencia. Cruz Roja / FEMA, dominio público según la ficha de Wikimedia Commons. Imagen reducida y convertida a WebP. https://commons.wikimedia.org/wiki/File:FEMA_-_37174_-_Emergency_Preparedness_%22ready_to_go%22_kit..jpg
+- Simulacro Great ShakeOut, 2019. Oregon Department of Transportation, CC BY 2.0. Imagen reducida y convertida a WebP. Fuente: https://commons.wikimedia.org/wiki/File:Drop_cover_and_hold_(48914621658).jpg · Licencia: https://creativecommons.org/licenses/by/2.0/
+- Esquema de zona de subducción. USGS, dominio público. Imagen reducida y convertida a WebP. https://www.usgs.gov/media/images/subduction-zone-graphic

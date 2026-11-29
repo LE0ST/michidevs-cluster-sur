@@ -104,7 +104,7 @@ export default function EmergencyKitChecklist() {
             Prepara tu Mochila de Emergencia paso a paso
           </h3>
           <p className="edu-card-lead">
-            Marca solo los elementos que ya verificaste en casa (~8 kg recomendados por INDECI). Tu avance se guarda
+            Marca los elementos que ya verificaste en casa. El contenido y el peso dependen de las necesidades de tu familia y de las indicaciones locales. Tu avance se guarda
             únicamente en tu navegador.
           </p>
         </div>
