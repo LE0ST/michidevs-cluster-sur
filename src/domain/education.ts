@@ -40,6 +40,7 @@ export interface CatalogCuriosity {
   readonly headline: string;
   readonly value: string;
   readonly detail: string;
+  readonly linkedEventId?: string;
 }
 
 export function computeEnergyComparison(eventA: SeismicEvent, eventB: SeismicEvent): EnergyComparison {
@@ -126,22 +127,24 @@ export function buildCatalogCuriosities(events: readonly SeismicEvent[]): readon
       id: "deepest-everest",
       tag: "Escala vertical real",
       headline: `El sismo más profundo ocurrió a ${deepest.depthKm.toFixed(1)} km bajo tierra`,
-      value: `≈ ${Math.round(everestRatio)}× la altura del Everest`,
-      detail: `También equivale a ~${Math.round(marianaRatio)} veces la Fosa de las Marianas (11 km). Registrado en ${deepest.place ?? deepest.id} (${deepest.timeUtc.slice(0, 10)}).`,
+      value: `≈ ${Math.round(everestRatio)}× la altura del Everest (8.85 km)`,
+      detail: `Referencia espacial (no equivalencia física): ~${Math.round(marianaRatio)} veces la profundidad de la Fosa de las Marianas (10.98 km) y muy por debajo de la altitud de crucero de un avión comercial (~10–12 km). Evento: ${deepest.place ?? deepest.id} (${deepest.timeUtc.slice(0, 10)}).`,
+      linkedEventId: deepest.id,
     },
     {
       id: "strongest-vs-m45",
       tag: "Salto logarítmico del catálogo",
       headline: `El evento máximo (M ${strongest.mag.toFixed(1)}) frente a un sismo M 4.5`,
       value: `≈ ${m45Equivalent.toLocaleString("es-ES")} sismos M 4.5 juntos`,
-      detail: `Un solo evento M ${strongest.mag.toFixed(1)} (${strongest.place ?? strongest.id}) libera una energía aproximada equivalente a decenas de miles de eventos del umbral mínimo del catálogo.`,
+      detail: `Aproximación energética 10^(1.5 × ΔM) para el evento ${strongest.place ?? strongest.id} (${strongest.timeUtc.slice(0, 10)}). Describe energía radiada estimada, no intensidad ni daños en superficie.`,
+      linkedEventId: strongest.id,
     },
     {
       id: "weekly-pace",
       tag: "Frecuencia observada",
       headline: "Ritmo promedio en la ventana latinoamericana",
       value: `${perWeek.toFixed(1)} eventos M ≥ 4.5 / semana`,
-      detail: `Calculado sobre los ${events.length.toLocaleString("es-ES")} registros auditados entre ${minTime.slice(0, 10)} y ${maxTime.slice(0, 10)} UTC.`,
+      detail: `Calculado sobre los ${events.length.toLocaleString("es-ES")} registros auditados entre ${minTime.slice(0, 10)} y ${maxTime.slice(0, 10)} UTC (catálogo histórico completo).`,
     },
   ];
 }

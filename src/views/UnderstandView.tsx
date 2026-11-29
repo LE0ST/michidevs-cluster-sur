@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { DepthBin, LoadedCatalogBundle, SeismicEvent } from "../types/app";
 import { classifyDepth, compareAsciiOrdinal } from "../domain/canonical";
 import {
@@ -13,6 +13,7 @@ import {
 
 interface UnderstandViewProps {
   readonly bundle: LoadedCatalogBundle;
+  readonly focusEventId?: string | null;
   readonly onGoToLab: () => void;
 }
 
@@ -67,7 +68,7 @@ function deterministicX(id: string): number {
   return hash / 1000;
 }
 
-export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProps) {
+export default function UnderstandView({ bundle, focusEventId, onGoToLab }: UnderstandViewProps) {
   const sortedEvents = useMemo(
     () =>
       [...bundle.events].sort(
@@ -79,8 +80,16 @@ export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProp
   const presets = useMemo(() => buildComparisonPresets(sortedEvents), [sortedEvents]);
   const curiosities = useMemo(() => buildCatalogCuriosities(bundle.events), [bundle.events]);
 
-  const [eventAId, setEventAId] = useState<string>(() => presets[0]?.eventAId ?? sortedEvents[0]?.id ?? "");
-  const [eventBId, setEventBId] = useState<string>(() => presets[0]?.eventBId ?? sortedEvents[1]?.id ?? "");
+  const [eventAId, setEventAId] = useState<string>(
+    () => focusEventId ?? presets[0]?.eventAId ?? sortedEvents[0]?.id ?? "",
+  );
+  const [eventBId, setEventBId] = useState<string>(() => {
+    const initialB = presets[0]?.eventBId ?? sortedEvents[1]?.id ?? "";
+    if (focusEventId && initialB === focusEventId) {
+      return sortedEvents.find((e) => e.id !== focusEventId)?.id ?? initialB;
+    }
+    return initialB;
+  });
   const [activeDepthBand, setActiveDepthBand] = useState<DepthBin>("shallow");
 
   const eventById = useMemo(() => {
@@ -88,6 +97,14 @@ export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProp
     for (const ev of sortedEvents) map.set(ev.id, ev);
     return map;
   }, [sortedEvents]);
+
+  useEffect(() => {
+    if (!focusEventId || !eventById.has(focusEventId)) return;
+    setEventAId(focusEventId);
+    setEventBId((prevB) =>
+      prevB === focusEventId ? (sortedEvents.find((e) => e.id !== focusEventId)?.id ?? prevB) : prevB,
+    );
+  }, [focusEventId, eventById, sortedEvents]);
 
   const eventA = eventById.get(eventAId) ?? sortedEvents[0];
   const eventB = eventById.get(eventBId) ?? sortedEvents[1] ?? sortedEvents[0];
@@ -158,8 +175,63 @@ export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProp
               <h4 className="curiosity-headline">{item.headline}</h4>
               <div className="curiosity-value mono">{item.value}</div>
               <p className="curiosity-detail">{item.detail}</p>
+              {item.linkedEventId && (
+                <button
+                  type="button"
+                  className="chip-btn finding-action"
+                  onClick={() => {
+                    setEventAId(item.linkedEventId!);
+                    if (eventBId === item.linkedEventId) {
+                      const fallbackB = sortedEvents.find((e) => e.id !== item.linkedEventId)?.id;
+                      if (fallbackB) setEventBId(fallbackB);
+                    }
+                    document.getElementById("mag-comparator-heading")?.scrollIntoView({ behavior: "smooth" });
+                  }}
+                >
+                  Cargar en comparador
+                </button>
+              )}
             </article>
           ))}
+        </div>
+      </section>
+
+      {/* Fundamentos breves: Magnitud vs Intensidad */}
+      <section className="panel" aria-labelledby="concepts-heading">
+        <div className="panel-header">
+          <div>
+            <h3 id="concepts-heading" className="panel-title">
+              ¿Qué miden magnitud, profundidad e intensidad?
+            </h3>
+            <p className="panel-subtitle">
+              Por qué dos sismos de igual magnitud pueden percibirse de manera muy distinta en superficie
+            </p>
+          </div>
+          <span className="method-badge">Guía de lectura científica</span>
+        </div>
+
+        <div className="concepts-grid">
+          <article className="concept-card">
+            <h4>Magnitud (energía en la fuente)</h4>
+            <p>
+              Número instrumental único por evento (p. ej. <span className="mono">Mw</span> o <span className="mono">mb</span>)
+              asociado a la energía liberada en el hipocentro. No cambia según la ciudad donde te encuentres.
+            </p>
+          </article>
+          <article className="concept-card">
+            <h4>Intensidad (sacudida percibida)</h4>
+            <p>
+              Describe cómo se siente el movimiento en un lugar específico. Depende de la distancia al epicentro, la
+              profundidad focal, el tipo de suelo (roca vs. sedimento blando) y el tipo de edificación.
+            </p>
+          </article>
+          <article className="concept-card">
+            <h4>Profundidad y atenuación</h4>
+            <p>
+              Un sismo superficial (<span className="mono">&lt; 70 km</span>) llega a la superficie con menor trayecto de
+              atenuación que un evento intermedio o profundo (<span className="mono">≥ 300 km</span>) de igual magnitud.
+            </p>
+          </article>
         </div>
       </section>
 
@@ -170,6 +242,12 @@ export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProp
             <h3 id="mag-comparator-heading" className="panel-title">
               Comparador de magnitudes y relación energética aproximada
             </h3>
+            {focusEventId && eventA.id === focusEventId && (
+              <p className="focus-event-banner">
+                Evento A cargado desde el Observatorio: <strong>{eventA.place ?? eventA.id}</strong> (
+                <span className="mono">{eventA.id}</span>)
+              </p>
+            )}
             <p className="panel-subtitle">
               La escala de magnitud es logarítmica: cada unidad adicional implica aproximadamente 31.6 veces más energía
               sísmica liberada (<span className="mono">10^(1.5 × ΔM)</span>).
@@ -567,7 +645,133 @@ export default function UnderstandView({ bundle, onGoToLab }: UnderstandViewProp
         </div>
       </section>
 
-      {/* 3. Puente pedagógico hacia el Laboratorio */}
+      {/* 3. Contexto económico histórico documentado */}
+      <section className="panel" aria-labelledby="pisco-econ-heading">
+        <div className="panel-header">
+          <div>
+            <h3 id="pisco-econ-heading" className="panel-title">
+              Caso económico histórico: Terremoto de Pisco (2007, Perú)
+            </h3>
+            <p className="panel-subtitle">
+              Cifras ex-post documentadas por el Banco Mundial para contextualizar el impacto socioeconómico de un sismo destructivo en el Perú
+            </p>
+          </div>
+          <span className="method-badge">Contexto histórico · Sin extrapolación al catálogo</span>
+        </div>
+
+        <div className="econ-kpi-grid">
+          <div className="econ-kpi-card">
+            <span className="kpi-label">Daños directos (activos físicos)</span>
+            <strong className="econ-value mono">S/. 3,186.7 M</strong>
+            <span className="econ-sub mono">S/. 3,186,655,523 · 1% del PBI (2007)</span>
+            <p className="econ-detail">
+              Concentrados principalmente en el sector social (vivienda, educación y salud: S/. 2,813.8 M directos) e infraestructura (S/. 333.7 M).
+            </p>
+          </div>
+
+          <div className="econ-kpi-card">
+            <span className="kpi-label">Daños indirectos y respuesta</span>
+            <strong className="econ-value mono">S/. 791.2 M</strong>
+            <span className="econ-sub mono">S/. 791,157,063 · 0.24% del PBI (2007)</span>
+            <p className="econ-detail">
+              Incluye interrupción de flujos productivos y sociales más gastos de emergencia (S/. 335.1 M · 8.42%) y gastos de intervención (S/. 157.6 M · 3.96%).
+            </p>
+          </div>
+
+          <div className="econ-kpi-card accent">
+            <span className="kpi-label">Pérdida total estimada (2007)</span>
+            <strong className="econ-value mono">S/. 3,977.8 M</strong>
+            <span className="econ-sub mono">S/. 3,977,812,588 · 1.24% del PBI peruano de 2007</span>
+            <p className="econ-detail">
+              Ámbito geográfico del evento del 15 de agosto de 2007 en el sur chico peruano (Pisco, Chincha, Ica y zonas vecinas); el sector social reunió el 77.06% del total.
+            </p>
+          </div>
+        </div>
+
+        <div className="science-caveats" role="note" aria-label="Nota metodológica sobre cifras de Pisco 2007">
+          <p className="econ-disclaimer">
+            <strong>Alcance, moneda y redondeo:</strong> estimación macroeconómica histórica en soles nominales (<span className="mono">S/.</span>) respecto al PBI peruano de <strong>2007</strong> (Cuadro 1, p. 12).
+            Las cifras exactas conservan literalmente el total publicado por la fuente (<span className="mono">S/. 3,977,812,588</span>): al expresarse en millones redondeados a un decimal (<span className="mono">3,186.7 + 791.2 = 3,977.9 M</span> vs. <span className="mono">3,977.8 M</span>) existe una diferencia de <span className="mono">S/. 0.1 M</span> por redondeo independiente (y <span className="mono">S/. 2</span> respecto a la suma de las columnas originales en soles).
+            Esta sección es estrictamente referencial y <strong>no debe extrapolarse</strong> para calcular pérdidas de los sismos 2025–2026 listados en USGS ComCat.{" "}
+            <a
+              href="https://documents.worldbank.org/curated/en/770641470123157437/pdf/107353-WP-PUBLIC-SPANISH.pdf"
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              Documento oficial del Banco Mundial (PDF) ↗
+            </a>
+          </p>
+        </div>
+      </section>
+
+      {/* 4. Guía oficial de seguridad sísmica (separada del análisis USGS) */}
+      <section className="panel" aria-labelledby="safety-guide-heading">
+        <div className="panel-header">
+          <div>
+            <h3 id="safety-guide-heading" className="panel-title">
+              Guía oficial de preparación sísmica: Antes · Durante · Después
+            </h3>
+            <p className="panel-subtitle">
+              Recomendaciones de prevención civil emitidas por INDECI (Perú), independientes del catálogo científico histórico
+            </p>
+          </div>
+          <span className="method-badge">Fuente oficial INDECI · Rev. 28-11-2026</span>
+        </div>
+
+        <div className="safety-grid">
+          <article className="safety-card safety-before">
+            <span className="safety-badge">Antes del sismo</span>
+            <h4>Preparación del hogar y ruta segura</h4>
+            <ul>
+              <li>Ubica las zonas seguras internas y estructuras firmes para protegerte.</li>
+              <li>Ten preparada una mochila de emergencia (agua embotellada, alimentos enlatados, botiquín, linterna, radio a pilas y artículos para bebés, adultos mayores o mascotas).</li>
+              <li>Participa en los simulacros de sismo de tu barrio y educa a tu familia sobre medidas de precaución.</li>
+              <li>Consulta con un ingeniero para evaluar y reforzar la estructura de tu vivienda.</li>
+            </ul>
+          </article>
+
+          <article className="safety-card safety-during">
+            <span className="safety-badge">Durante el sismo</span>
+            <h4>Protección inmediata y calma</h4>
+            <ul>
+              <li>Mantén la calma: el pánico puede paralizarte o llevarte a cometer errores.</li>
+              <li>Aléjate de ventanas, vidrios y objetos que puedan caer.</li>
+              <li>Si no llegas rápido a una salida segura, ubícate en una zona segura interna.</li>
+              <li>No uses ascensores durante el movimiento sísmico.</li>
+              <li>Evita realizar llamadas telefónicas para no congestionar las redes; prioriza mensajes de texto.</li>
+            </ul>
+          </article>
+
+          <article className="safety-card safety-after">
+            <span className="safety-badge">Después del sismo</span>
+            <h4>Evaluación, réplicas y emergencias</h4>
+            <ul>
+              <li>Revisa si existen fugas de gas u otras averías que puedan provocar incendios.</li>
+              <li>Auxilia a los heridos y llama a emergencias solo si es necesario: <strong>Bomberos 116</strong>, <strong>SAMU 106</strong> o <strong>Cruz Roja (01) 2660481</strong>.</li>
+              <li>Mantente alerta ante posibles réplicas y evita acercarte a edificaciones afectadas.</li>
+              <li>Si te encuentras cerca del mar, aléjate hacia zonas altas hasta que las autoridades descarten un tsunami o maremoto.</li>
+            </ul>
+          </article>
+        </div>
+
+        <p className="narrative-footnote">
+          <strong>Fuentes oficiales verificadas:</strong>{" "}
+          <a
+            href="https://www.gob.pe/1053-instituto-nacional-de-defensa-civil-que-hacer-en-caso-de-sismo"
+            target="_blank"
+            rel="noreferrer noopener"
+          >
+            INDECI — ¿Qué hacer en caso de sismo? (gob.pe) ↗
+          </a>{" "}
+          (último cambio registrado en plataforma oficial: 14 de enero de 2024) e{" "}
+          <a href="https://censis.igp.gob.pe/" target="_blank" rel="noreferrer noopener">
+            IGP — Centro Sismológico Nacional (CENSIS) ↗
+          </a>
+          . Revisión editorial: 28 de noviembre de 2026. Información educativa y de preparación ciudadana; este sitio no emite alertas sísmicas ni predicciones.
+        </p>
+      </section>
+
+      {/* 5. Puente pedagógico hacia el Laboratorio */}
       <section className="panel resilience-bridge" aria-labelledby="resilience-edu-heading">
         <div className="panel-header">
           <div>

@@ -42,4 +42,7 @@ El frontend React ya está en `main`, con el observatorio, el módulo educativo,
 
 La diferencia de manejo de órdenes es deliberada: el banco puede exponer el fallo de protocolo y React preserva el trabajo válido ante reenvíos, como comprueba su E2E. Ambos Workers ignoran el `PING` inválido u obsoleto. Comparten la identidad de asignación, el contrato PING/PONG, los validadores del sobre, el canal físico y `verifyCommittedRun`. Solo `RESULT` confirma un lote. El diagnóstico es puntual, sin recuperación automática por silencio.
 
-Quedan la revisión visual del laboratorio, una prueba de comprensión con usuarios y el cierre de atribuciones y licencias de las fuentes cartográficas.
+## Cierre cartográfico y de licencias (M2.5-B – M2.5-C)
+
+- **Cartografía base local verificada:** `public/basemap/*` (Natural Earth 50m, Dominio Público) generada por `scripts/build_basemap.py` y verificada por SHA-256 en `public/basemap/basemap-manifest.json`; la capa online (CARTO Positron / proveedor compatible) es estrictamente opcional bajo clave en entorno (`VITE_CARTO_API_KEY` / `VITE_ONLINE_TILE_URL`).
+- **Cierre de trazabilidad de capas tectónicas (Camino A — Zenodo CC BY 4.0):** se acreditó la equivalencia directa entre `data/plates.geojson` (`53` placas) y `data/boundaries.geojson` (`118` segmentos) respecto al depósito oficial de Hasterok et al. (2022) en Zenodo (`https://doi.org/10.5281/zenodo.6586972`, **CC BY 4.0**), sin modificar los archivos científicos `data/*` ni la licencia MIT del código propio. El detalle completo de licencias, citas, modificaciones y exenciones consta en [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) y en el artefacto publicado.

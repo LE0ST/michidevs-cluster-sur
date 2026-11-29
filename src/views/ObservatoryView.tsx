@@ -14,7 +14,7 @@ import {
   describeFilterSelection,
   filterEvents,
 } from "../domain/analytics";
-import { classifyDepth } from "../domain/canonical";
+import { classifyDepth, compareAsciiOrdinal } from "../domain/canonical";
 
 const SeismicMap = lazy(() => import("../components/SeismicMap"));
 const ObservatoryCharts = lazy(() => import("../components/ObservatoryCharts"));
@@ -24,7 +24,10 @@ interface ObservatoryViewProps {
   readonly filters: FilterState;
   readonly onChangeFilters: (next: FilterState) => void;
   readonly onSendToLab: (selection: LabDatasetSelection) => void;
+  readonly onCompareInUnderstand?: (eventId: string) => void;
 }
+
+const EXPLORER_PAGE_SIZE = 15;
 
 const DEPTH_BADGE_TEXT: Readonly<Record<DepthBin, string>> = {
   shallow: "Superficial (< 70 km)",
@@ -37,8 +40,12 @@ export default function ObservatoryView({
   filters,
   onChangeFilters,
   onSendToLab,
+  onCompareInUnderstand,
 }: ObservatoryViewProps) {
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const [listMode, setListMode] = useState<"top5" | "browse">("top5");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [browsePage, setBrowsePage] = useState(0);
 
   const filteredEvents = useMemo(
     () => filterEvents(bundle.events, filters),
@@ -57,6 +64,30 @@ export default function ObservatoryView({
     }
     return summary.topEvents[0] ?? null;
   }, [filteredEvents, selectedEventId, summary.topEvents]);
+
+  const browsableEvents = useMemo(() => {
+    if (listMode !== "browse") return [];
+    const term = searchQuery.trim().toLowerCase();
+    const base = term
+      ? filteredEvents.filter(
+          (ev) =>
+            (ev.place ?? "").toLowerCase().includes(term) ||
+            ev.id.toLowerCase().includes(term),
+        )
+      : filteredEvents;
+    return [...base].sort((a, b) => b.mag - a.mag || compareAsciiOrdinal(b.timeUtc, a.timeUtc));
+  }, [filteredEvents, listMode, searchQuery]);
+
+  const browsePageCount = Math.max(1, Math.ceil(browsableEvents.length / EXPLORER_PAGE_SIZE));
+  const safeBrowsePage = Math.min(browsePage, browsePageCount - 1);
+  const visibleBrowseEvents = useMemo(
+    () =>
+      browsableEvents.slice(
+        safeBrowsePage * EXPLORER_PAGE_SIZE,
+        (safeBrowsePage + 1) * EXPLORER_PAGE_SIZE,
+      ),
+    [browsableEvents, safeBrowsePage],
+  );
 
   const isFullSnapshot = filteredEvents.length === bundle.events.length;
 
@@ -308,43 +339,66 @@ export default function ObservatoryView({
         </div>
       </section>
 
-      {summary.count === 0 ? (
-        <section className="panel empty-state" role="status">
-          <h3>Ningún evento coincide con los filtros actuales</h3>
-          <p>
-            Amplía el rango de fechas UTC, ajusta los límites de magnitud o activa al menos una banda de profundidad.
-          </p>
+      {summary.count === 0 && (
+        <section className="panel empty-state-banner" role="status">
+          <div>
+            <h3>Ningún evento coincide con los filtros actuales</h3>
+            <p>
+              El mapa base y las capas seleccionadas se mantienen activos. Amplía el rango de fechas UTC, ajusta los
+              límites de magnitud o activa al menos una banda de profundidad.
+            </p>
+          </div>
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() => onChangeFilters(DEFAULT_FILTERS)}
+            onClick={() => {
+              onChangeFilters(DEFAULT_FILTERS);
+              setSelectedEventId(null);
+            }}
           >
             Restablecer filtros
           </button>
         </section>
-      ) : (
-        <>
-          {/* Mapa + Inspector lateral */}
-          <section className="map-inspector-grid">
-            <Suspense fallback={<div className="panel">Cargando cartografía sísmica…</div>}>
-              <SeismicMap
-                events={filteredEvents}
-                manifest={bundle.manifest}
-                selectedEventId={selectedEvent?.id ?? null}
-                onSelectEvent={(ev) => setSelectedEventId(ev.id)}
-              />
-            </Suspense>
+      )}
 
-            <aside className="panel inspector-panel" aria-label="Inspector del evento seleccionado">
-              <div className="panel-header">
-                <div>
-                  <h3 className="panel-title">Inspector de evento</h3>
-                  <p className="panel-subtitle">Selecciona cualquier círculo en el mapa o en la lista</p>
-                </div>
-              </div>
+      {/* Mapa + Inspector lateral permanecen siempre montados para conservar zoom, encuadre y capas */}
+      <section className="map-inspector-grid">
+        <Suspense fallback={<div className="panel">Cargando cartografía sísmica…</div>}>
+          <SeismicMap
+            events={filteredEvents}
+            manifest={bundle.manifest}
+            selectedEventId={selectedEvent?.id ?? null}
+            onSelectEvent={(ev) => setSelectedEventId(ev.id)}
+          />
+        </Suspense>
 
-              {selectedEvent && (
-                <div className="inspector-body">
+        <aside className="panel inspector-panel" aria-label="Inspector del evento seleccionado">
+          <div className="panel-header">
+            <div>
+              <h3 className="panel-title">Inspector de evento</h3>
+              <p className="panel-subtitle">Selecciona cualquier círculo en el mapa o en la lista</p>
+            </div>
+          </div>
+
+          {!selectedEvent ? (
+            <div className="inspector-empty" role="status">
+              <p>
+                No hay terremotos visibles con los filtros actuales (<span className="mono">0 / {bundle.events.length}</span>).
+              </p>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  onChangeFilters(DEFAULT_FILTERS);
+                  setSelectedEventId(null);
+                }}
+              >
+                Restablecer filtros
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="inspector-body">
                   <div className="inspector-mag-row">
                     <span className="mag-pill mono">
                       M {selectedEvent.mag.toFixed(2)} {selectedEvent.magType}
@@ -381,42 +435,125 @@ export default function ObservatoryView({
                     </div>
                   </dl>
 
-                  <a
-                    className="btn btn-primary usgs-link"
-                    href={`https://earthquake.usgs.gov/earthquakes/eventpage/${encodeURIComponent(selectedEvent.id)}`}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                  >
-                    Abrir registro oficial en USGS ↗
-                  </a>
+                  <div className="inspector-actions">
+                    {onCompareInUnderstand && (
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => onCompareInUnderstand(selectedEvent.id)}
+                      >
+                        Comparar en Comprender →
+                      </button>
+                    )}
+                    <a
+                      className="btn btn-primary usgs-link"
+                      href={`https://earthquake.usgs.gov/earthquakes/eventpage/${encodeURIComponent(selectedEvent.id)}`}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                    >
+                      Abrir registro oficial en USGS ↗
+                    </a>
+                  </div>
                 </div>
-              )}
 
               <div className="top-events-section">
-                <h4 className="top-events-title">5 sismos más fuertes en esta selección</h4>
-                <ul className="top-events-list">
-                  {summary.topEvents.map((ev) => (
+                <div className="explorer-header">
+                  <h4 className="top-events-title">
+                    {listMode === "top5"
+                      ? "5 sismos más fuertes"
+                      : `Eventos filtrados (${browsableEvents.length})`}
+                  </h4>
+                  <div className="explorer-tabs" role="group" aria-label="Modo de lista de eventos">
+                    <button
+                      type="button"
+                      className={`chip-btn explorer-tab-btn ${listMode === "top5" ? "active" : ""}`}
+                      aria-pressed={listMode === "top5"}
+                      onClick={() => setListMode("top5")}
+                    >
+                      Top 5
+                    </button>
+                    <button
+                      type="button"
+                      className={`chip-btn explorer-tab-btn ${listMode === "browse" ? "active" : ""}`}
+                      aria-pressed={listMode === "browse"}
+                      onClick={() => {
+                        setListMode("browse");
+                        setBrowsePage(0);
+                      }}
+                    >
+                      Explorar ({filteredEvents.length})
+                    </button>
+                  </div>
+                </div>
+
+                {listMode === "browse" && (
+                  <label className="field">
+                    <span className="field-label">Buscar en la selección (lugar o ID USGS)</span>
+                    <input
+                      type="search"
+                      className="explorer-search"
+                      placeholder="Ej. Peru, Ica, us6000…"
+                      value={searchQuery}
+                      onChange={(e) => {
+                        setSearchQuery(e.target.value);
+                        setBrowsePage(0);
+                      }}
+                    />
+                  </label>
+                )}
+
+                <ul className={`top-events-list ${listMode === "browse" ? "explorer-scroll" : ""}`}>
+                  {(listMode === "top5" ? summary.topEvents : visibleBrowseEvents).map((ev) => (
                     <li key={ev.id}>
                       <button
                         type="button"
                         className={`top-event-btn ${selectedEvent?.id === ev.id ? "active" : ""}`}
+                        aria-pressed={selectedEvent?.id === ev.id}
                         onClick={() => setSelectedEventId(ev.id)}
                       >
                         <span className="mono top-event-mag">M {ev.mag.toFixed(1)}</span>
                         <span className="top-event-info">
                           <span className="top-event-place">{ev.place ?? ev.id}</span>
                           <span className="top-event-meta mono">
-                            {ev.timeUtc.slice(0, 10)} · {ev.depthKm.toFixed(0)} km
+                            {ev.timeUtc.slice(0, 10)} · {ev.depthKm.toFixed(0)} km · {ev.id}
                           </span>
                         </span>
                       </button>
                     </li>
                   ))}
                 </ul>
-              </div>
-            </aside>
-          </section>
 
+                {listMode === "browse" && browsePageCount > 1 && (
+                  <div className="explorer-pager">
+                    <button
+                      type="button"
+                      className="chip-btn explorer-tab-btn"
+                      disabled={safeBrowsePage <= 0}
+                      onClick={() => setBrowsePage((p) => Math.max(0, p - 1))}
+                    >
+                      Anterior
+                    </button>
+                    <span className="mono">
+                      Pág. {safeBrowsePage + 1} / {browsePageCount}
+                    </span>
+                    <button
+                      type="button"
+                      className="chip-btn explorer-tab-btn"
+                      disabled={safeBrowsePage >= browsePageCount - 1}
+                      onClick={() => setBrowsePage((p) => Math.min(browsePageCount - 1, p + 1))}
+                    >
+                      Siguiente
+                    </button>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </aside>
+      </section>
+
+      {summary.count > 0 && (
+        <>
           {/* Narrativa periodística calculada en vivo */}
           <section className="panel narrative-panel" aria-label="Hallazgos calculados sobre la selección">
             <div className="panel-header">

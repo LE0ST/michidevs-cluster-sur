@@ -14,6 +14,7 @@ export default function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [labSelection, setLabSelection] = useState<LabDatasetSelection | null>(null);
+  const [understandFocusEventId, setUnderstandFocusEventId] = useState<string | null>(null);
 
   const coordinatorRef = useRef<ReturnType<typeof createCoordinatorAdapter> | null>(null);
   if (!coordinatorRef.current) {
@@ -154,12 +155,18 @@ export default function App() {
                 filters={filters}
                 onChangeFilters={setFilters}
                 onSendToLab={handleSendToLab}
+                onCompareInUnderstand={(eventId) => {
+                  setUnderstandFocusEventId(eventId);
+                  setActiveView("comprender");
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
               />
             )}
 
             {activeView === "comprender" && (
               <UnderstandView
                 bundle={bundle}
+                focusEventId={understandFocusEventId}
                 onGoToLab={() => {
                   setActiveView("laboratorio");
                   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -201,10 +208,23 @@ export default function App() {
                   </a>
                 </p>
                 <p>
-                  <strong>Límites tectónicos y geográficos:</strong>{" "}
+                  <strong>Cartografía base local:</strong>{" "}
+                  <a
+                    href="https://www.naturalearthdata.com/about/terms-of-use/"
+                    target="_blank"
+                    rel="noreferrer noopener"
+                  >
+                    Natural Earth 50m ↗
+                  </a>{" "}
+                  (Dominio Público, verificada localmente por SHA-256).{" "}
+                  <strong>Capas tectónicas (opcionales):</strong>{" "}
                   {bundle.manifest.tectonicSource ? (
                     <>
-                      {bundle.manifest.tectonicSource.authors} (
+                      {bundle.manifest.tectonicSource.authors},{" "}
+                      <a href="https://doi.org/10.5281/zenodo.6586972" target="_blank" rel="noreferrer noopener">
+                        Zenodo 10.5281/zenodo.6586972 ↗
+                      </a>{" "}
+                      (CC BY 4.0 · recorte regional respecto a{" "}
                       <a
                         href={bundle.manifest.tectonicSource.repository}
                         target="_blank"
@@ -215,10 +235,16 @@ export default function App() {
                       ).
                     </>
                   ) : (
-                    "Hasterok et al. (2022)."
+                    "Hasterok et al. (2022), CC BY 4.0 (Zenodo 10.5281/zenodo.6586972)."
                   )}{" "}
-                  Cartografía en línea: OpenStreetMap &amp; CARTO; respaldo local offline verificado:{" "}
-                  <code className="mono">boundaries.geojson</code>.
+                  Detalle online opcional únicamente si existe proveedor configurado por entorno.{" "}
+                  <a
+                    href={`${import.meta.env.BASE_URL}THIRD_PARTY_NOTICES.md`}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                  >
+                    Avisos completos de terceros ↗
+                  </a>
                 </p>
                 <p className="mono">
                   Snapshot generado: {bundle.manifest.generatedAtUtc} · events.json SHA-256:{" "}

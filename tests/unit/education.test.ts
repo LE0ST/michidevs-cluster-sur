@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  buildCatalogCuriosities,
   buildComparisonPresets,
   computeDepthBandBreakdown,
   computeEnergyComparison,
@@ -50,5 +51,11 @@ describe("Lógica educativa de la Vista 2 (magnitud, energía y profundidad)", (
 
     const presets = buildComparisonPresets(events);
     expect(presets).toHaveLength(3);
+
+    const curiosities = buildCatalogCuriosities(events);
+    expect(curiosities).toHaveLength(3);
+    const ids = new Set(events.map((e) => e.id));
+    expect(curiosities[0].linkedEventId && ids.has(curiosities[0].linkedEventId)).toBe(true);
+    expect(curiosities[1].linkedEventId && ids.has(curiosities[1].linkedEventId)).toBe(true);
   });
 });
